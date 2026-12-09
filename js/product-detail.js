@@ -5,6 +5,7 @@
    เปิดด้วย openProductDetail({ id, type, footprint, deviceType, cost,
                                 durability, quantity, location, date })
    รูปเก็บในฐานข้อมูล (ตาราง product_images) สินค้าละ 1 รูป
+   ทุกคนดูรูปได้ แต่ปุ่มเพิ่ม/เปลี่ยน/ลบรูปมีเฉพาะแอดมิน (server ตรวจสิทธิ์ซ้ำ)
    ===================================================================== */
 (function () {
     var MAX_SIDE = 1000;        // ย่อรูปก่อนส่ง ให้ด้านยาวไม่เกินนี้ (px)
@@ -23,7 +24,7 @@
                         '<img id="productPhoto" alt="" hidden>' +
                         '<p id="productPhotoEmpty">No photo yet</p>' +
                     '</div>' +
-                    '<div class="product-actions">' +
+                    '<div class="product-actions" id="productActions">' +
                         '<input type="file" id="productFile" accept="image/*" hidden>' +
                         '<button type="button" id="productPick">Add photo</button>' +
                         '<button type="button" id="productRemove" class="remove" hidden>Remove photo</button>' +
@@ -197,6 +198,9 @@
 
         /* ตัวต้านทาน: แสดงแถบสีใต้รูป (js/resistor-bands.js) */
         document.getElementById('productBands').innerHTML = resistorBandsHtml(item);
+
+        var user = getCurrentUser();
+        document.getElementById('productActions').hidden = !(user && user.isAdmin);
 
         showMessage('');
         setBusy(false);

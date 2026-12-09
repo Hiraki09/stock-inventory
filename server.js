@@ -163,7 +163,7 @@ async function requireLogin(req, res, next) {
 function requireAdmin(req, res, next) {
     requireLogin(req, res, () => {
         if (!isAdminEmail(req.user.email)) {
-            return res.status(403).json({ success: false, message: 'หน้านี้สำหรับผู้ดูแลระบบ (Admin) เท่านั้น!' });
+            return res.status(403).json({ success: false, message: 'สำหรับผู้ดูแลระบบ (Admin) เท่านั้น!' });
         }
         next();
     });
@@ -501,6 +501,7 @@ app.post('/api/kick-all', requireAdmin, async (req, res) => {
 
 // ============================================================
 // รูปสินค้า (เก็บในฐานข้อมูล เพราะไฟล์บน Render หายเมื่อ deploy ใหม่)
+// ดูได้ทุกคนที่ Login / เพิ่ม เปลี่ยน ลบ ได้เฉพาะแอดมิน
 // ============================================================
 function detectImageType(data) {
     if (!Buffer.isBuffer(data)) return null;
@@ -521,7 +522,7 @@ app.get('/api/product-image', requireLogin, async (req, res) => {
     }
 });
 
-app.put('/api/product-image', requireLogin, express.raw({ type: 'image/*', limit: '2mb' }), async (req, res) => {
+app.put('/api/product-image', requireAdmin, express.raw({ type: 'image/*', limit: '2mb' }), async (req, res) => {
     const productId = String(req.query.id || '');
     const mime = detectImageType(req.body);
     if (!mime) return res.status(400).json({ success: false, message: 'ใช้ได้เฉพาะรูป JPG หรือ PNG' });
@@ -541,7 +542,7 @@ app.put('/api/product-image', requireLogin, express.raw({ type: 'image/*', limit
     }
 });
 
-app.delete('/api/product-image', requireLogin, async (req, res) => {
+app.delete('/api/product-image', requireAdmin, async (req, res) => {
     const productId = String(req.query.id || '');
     try {
         const result = await pool.query('DELETE FROM product_images WHERE product_id = $1', [productId]);
