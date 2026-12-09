@@ -42,7 +42,8 @@ const footprintOptions = {
     "Transistor": [
         { code: "01", name: "TO-92" },
         { code: "02", name: "TO-220" },
-        { code: "03", name: "SMD" }
+        { code: "03", name: "SOT-32" },
+        { code: "04", name: "SMD" }
     ],
     "Module": [
         { code: "01", name: "Standard Module" },
@@ -56,7 +57,8 @@ const deviceTypeOptions = {
         { code: "01", name: "Carbon Film" },
         { code: "02", name: "Metal Film" },
         { code: "03", name: "Wirewound" },
-        { code: "04", name: "SMD" }
+        { code: "04", name: "Trimpot" },
+        { code: "05", name: "SMD" }
     ],
     "Capacitor": [
         { code: "01", name: "Ceramic" },
@@ -108,7 +110,8 @@ const deviceTypeOptions = {
         { code: "02", name: "Relay Module" },
         { code: "03", name: "Communication Module" },
         { code: "04", name: "Motor Module" },    
-        { code: "05", name: "Power Module" }
+        { code: "05", name: "Power Module" },
+        { code: "06", name: "-" }
     ]
 };
 
@@ -338,7 +341,7 @@ function generateProductId() {
     else if (type === "Capacitor") prefix = "CAP";
     else if (type === "IC") prefix = "IC";
     else if (type === "Inductor") prefix = "IND";
-    else if (type === "Diode") prefix = "DI";
+    else if (type === "Diode") prefix = "DIO";
     else if (type === "Module") prefix = "MOD";
 
     let footprintCode = getFootprintCode(type, footprintName);
@@ -367,10 +370,14 @@ function editItem(button) {
     let currentLocation = row.cells[7].innerText.trim();
 
     setDropdownCustomValue("editType", currentType);
-    updateTypeDropdowns(currentDeviceType, currentFootprint);
-    
+
+    // ต้องเติมสเปกก่อน เพราะ updateTypeDropdowns() สร้างรหัสจากค่าในฟอร์ม
     document.getElementById("editCostSpec").value = row.cells[4].innerText.trim();
     document.getElementById("editDurability").value = row.cells[5].innerText.trim();
+    updateTypeDropdowns(currentDeviceType, currentFootprint);
+
+    // ยังไม่ได้แก้สเปก = ใช้รหัสเดิม
+    document.getElementById("editId").value = originalId;
     
     let qtyText = row.cells[6].innerText.replace(/,/g, '').replace('(LOW)', '').trim();
     document.getElementById("editQuantity").value = qtyText;

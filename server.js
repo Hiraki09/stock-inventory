@@ -471,25 +471,24 @@ app.post('/api/edit-item', async (req, res) => {
             return res.status(404).json({ success: false, message: `ไม่พบ Product ID เดิม: ${oldId}` });
         }
 
-        await pool.query('DELETE FROM inventory WHERE product_id = $1', [oldId]);
+        // รหัสใหม่ซ้ำกับสินค้าตัวอื่น = ไม่บันทึก และไม่รวมยอดให้เอง
+        if (newId !== oldId) {
+            const conflictResult = await pool.query('SELECT * FROM inventory WHERE product_id = $1', [newId]);
 
-        const conflictResult = await pool.query('SELECT * FROM inventory WHERE product_id = $1', [newId]);
-
-        if (conflictResult.rows.length > 0) {
-            const conflictRow = conflictResult.rows[0];
-            const totalQty = (conflictRow.quantity || 0) + editingQuantity;
-            
-            await pool.query(
-                'UPDATE inventory SET type = $1, footprint = $2, device_type = $3, cost = $4, durability = $5, quantity = $6, location = $7, updated_at = $8 WHERE product_id = $9',
-                [type, footprint, deviceType, cost, durability, totalQty, location, currentDateTime, newId]
-            );
-        } else {
-            await pool.query(`
-                INSERT INTO inventory
-                (product_id, type, footprint, device_type, cost, durability, quantity, location, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            `, [newId, type, footprint, deviceType, cost, durability, editingQuantity, location, currentDateTime]);
+            if (conflictResult.rows.length > 0) {
+                const other = conflictResult.rows[0];
+                return res.status(409).json({
+                    success: false,
+                    message: `รหัส ${newId} มีอยู่แล้ว (คงเหลือ ${other.quantity} ที่ ${other.location}) ระบบยังไม่ได้บันทึก`
+                });
+            }
         }
+
+        // แก้ในแถวเดิม ไม่ลบแล้วเพิ่มใหม่ ถ้าบันทึกไม่สำเร็จข้อมูลเดิมจึงยังอยู่
+        await pool.query(
+            'UPDATE inventory SET product_id = $1, type = $2, footprint = $3, device_type = $4, cost = $5, durability = $6, quantity = $7, location = $8, updated_at = $9 WHERE product_id = $10',
+            [newId, type, footprint, deviceType, cost, durability, editingQuantity, location, currentDateTime, oldId]
+        );
 
         await addHistory('EDIT', newId, username);
         res.json({ success: true, message: `แก้ไขสินค้า ${newId} สำเร็จ` });

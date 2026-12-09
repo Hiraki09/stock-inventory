@@ -84,7 +84,7 @@ const deviceTypeOptions = {
         { code: "01", name: "Microcontroller" },
         { code: "02", name: "Voltage Regulator" },
         { code: "03", name: "Op-Amp" },
-        { code: "04", name: "Analog Ic" },
+        { code: "04", name: "Analog IC" },
         { code: "05", name: "Digital IC" }
     ],
     "LED": [
@@ -195,8 +195,9 @@ function generateProductID() {
         typePrefix + (footprintCode || "00") + (deviceTypeCode || "00")
     ];
 
-    if (cost) parts.push(cost.replace(/\s+/g, ''));
-    if (durability) parts.push(durability.replace(/\s+/g, ''));
+    // "-" แปลว่าไม่มีค่า จึงไม่ใส่ในรหัส (เหมือนหน้า EDIT)
+    if (cost && cost !== '-') parts.push(cost.replace(/\s+/g, ''));
+    if (durability && durability !== '-') parts.push(durability.replace(/\s+/g, ''));
 
     document.getElementById("productId").value = parts.join('');
 }
