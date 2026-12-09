@@ -278,3 +278,10 @@ body.light-mode .btn-secondary:hover {
     .main { margin-left: 210px; width: calc(100% - 210px); padding: 20px; }
     .form-grid { grid-template-columns: 1fr; }
 }
+
+/* ================= ช่องกรอกในโหมดมืด ================= */
+body:not(.light-mode) .form-control { background-color: #0a1424 !important; border-color: rgba(0, 229, 171, 0.28); color: #f8fafc !important; color-scheme: dark; }
+body:not(.light-mode) .form-control::placeholder { color: #8a99ad; }
+body:not(.light-mode) .form-control:disabled { color: #8a99ad !important; opacity: 1; }
+body:not(.light-mode) .form-control-readonly { background-color: #16243a !important; color: #cbd5e1 !important; }
+body:not(.light-mode) select.form-control option { background-color: #0a1424; color: #f8fafc; }

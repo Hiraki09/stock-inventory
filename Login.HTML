@@ -16,6 +16,11 @@
 
 <body>
 
+<!-- ใช้ธีมเดียวกับข้างใน (ยังไม่เคยเลือก = สว่าง) -->
+<script>
+    if ((localStorage.getItem('appTheme') || 'light') === 'light') document.body.classList.add('light-mode');
+</script>
+
 <div class="login-container">
 
     <div class="logo">

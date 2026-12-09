@@ -37,6 +37,25 @@
         'Rows per page:': 'แถวต่อหน้า:',
         'Search...': 'ค้นหา...',
         'Export Excel': 'ส่งออก Excel',
+        'Low stock only': 'เฉพาะของเหลือน้อย',
+        'View low stock items': 'ดูสินค้าใกล้หมด',
+
+        /* ป๊อปอัปรูปและรายละเอียดสินค้า */
+        'No photo yet': 'ยังไม่มีรูป',
+        'Cannot load photo': 'โหลดรูปไม่สำเร็จ',
+        'Add photo': 'เพิ่มรูป',
+        'Change photo': 'เปลี่ยนรูป',
+        'Remove photo': 'ลบรูป',
+        'Saving photo...': 'กำลังบันทึกรูป...',
+        'Photo saved': 'บันทึกรูปแล้ว',
+        'Photo removed': 'ลบรูปแล้ว',
+        'Cannot read this file. Use a JPG or PNG photo': 'อ่านไฟล์นี้ไม่ได้ กรุณาใช้รูป JPG หรือ PNG',
+        'Close': 'ปิด',
+        'Color bands': 'แถบสี',
+        'Last band assumes': 'แถบสุดท้ายคิดตามค่าทั่วไป',
+        'Black': 'ดำ', 'Brown': 'น้ำตาล', 'Red': 'แดง', 'Orange': 'ส้ม', 'Yellow': 'เหลือง',
+        'Green': 'เขียว', 'Blue': 'น้ำเงิน', 'Violet': 'ม่วง', 'Grey': 'เทา', 'White': 'ขาว',
+        'Gold': 'ทอง', 'Silver': 'เงิน',
 
         /* Login */
         'LOGIN': 'เข้าสู่ระบบ',
@@ -96,6 +115,7 @@
         'SAVE ITEM': 'บันทึกรายการ',
         'Select Type...': 'เลือกประเภท...',
         'Select Device Type...': 'เลือกชนิดอุปกรณ์...',
+        'Select Device Type / Detail...': 'เลือกชนิดอุปกรณ์ / รายละเอียด...',
         'Select Footprint...': 'เลือกฟุตพริ้นท์...',
         'Please select Type first...': 'กรุณาเลือกประเภทก่อน...',
         'e.g. 10 kΩ, 4.7v': 'เช่น 10 kΩ, 4.7v',
@@ -183,6 +203,7 @@
         [/^Are you sure you want to delete (.+)\?$/, 'ต้องการลบ $1 ใช่ไหม?'],
         [/^Are you sure you want to kick (.+)\?$/, 'ต้องการบังคับ $1 ออกจากระบบใช่ไหม?'],
         [/^Type: (.*) \| Qty: (.*) \| Drawer:$/, 'ประเภท: $1 | จำนวน: $2 | ลิ้นชัก:'],
+        [/^Remove the photo of (.+)\?$/, 'ต้องการลบรูปของ $1 ใช่ไหม?'],
         [/^Error: (.*)$/, 'ข้อผิดพลาด: $1']
     ];
 

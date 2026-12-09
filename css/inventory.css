@@ -661,3 +661,9 @@ body.light-mode .delete-modal-content p {
 @media (max-width: 768px) {
     .search-area { flex-wrap: wrap; gap: 8px; }
 }
+
+/* ================= สีที่อ่านชัดทั้งสองโหมด ================= */
+.drawer-code { color: #38bdf8; }
+body.light-mode .drawer-code { color: #0f766e; }
+body .quantity.low, body .low-text { color: #fb7185; }
+body.light-mode .quantity.low, body.light-mode .low-text { color: #be123c; }

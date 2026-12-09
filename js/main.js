@@ -127,7 +127,7 @@ async function loadInventory() {
             const row = document.createElement("tr");
 
             row.innerHTML = `
-                <td style="color:#6e9dff; font-weight:600;">
+                <td class="tracking-id">
                     ${escapeHtml(item.productId)}
                 </td>
 
@@ -152,7 +152,7 @@ async function loadInventory() {
                     </span>
                 </td>
 
-                <td style="color:#7e8999;">
+                <td class="movement-time">
                     ${escapeHtml(item.movementTime)}
                 </td>
             `;
@@ -224,14 +224,14 @@ function renderCharts(typeCounts, totalSum) {
         const count = typeCounts[key];
         const color = colors[index % colors.length];
 
-        const heightPercent = Math.max((count / maxVal) * 100, 4);
+        const widthPercent = Math.max((count / maxVal) * 100, 0);
 
         const group = document.createElement("div");
         group.className = "bar-group";
         group.innerHTML = `
-            <div class="bar-value">${count}</div>
-            <div class="bar" style="height: ${heightPercent}%; background: ${color};" title="${key}: ${count} pcs"></div>
-            <div class="bar-label" title="${key}">${key}</div>
+            <div class="bar-label">${escapeHtml(key)}</div>
+            <div class="bar-track"><div class="bar" style="width: ${widthPercent}%; background: ${color};"></div></div>
+            <div class="bar-value">${count.toLocaleString("en-US")}</div>
         `;
         barChartContainer.appendChild(group);
 
@@ -330,10 +330,10 @@ async function loadLiveLogs() {
             log.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
                     <div>
-                        <div style="font-size: 12px; color: #94a3b8; margin-bottom: 2px;">
-                            User: <strong style="color: #f8fafc;">${escapeHtml(user)}</strong>
+                        <div class="log-user">
+                            User: <strong>${escapeHtml(user)}</strong>
                         </div>
-                        <div style="font-size: 13px; color: #cbd5e1;">
+                        <div class="log-product">
                             ID: <strong>${escapeHtml(productId)}</strong>
                         </div>
                     </div>

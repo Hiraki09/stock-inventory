@@ -76,6 +76,15 @@ async function initDatabase() {
         END $$;
     `);
 
+    // รูปสินค้า: เปลี่ยนรหัสสินค้ารูปตามไปด้วย ลบสินค้ารูปถูกลบด้วย
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS product_images (
+            product_id TEXT PRIMARY KEY REFERENCES inventory(product_id) ON UPDATE CASCADE ON DELETE CASCADE,
+            mime       TEXT NOT NULL,
+            data       BYTEA NOT NULL
+        );
+    `);
+
     await pool.query(`
         CREATE TABLE IF NOT EXISTS history (
             id          SERIAL PRIMARY KEY,
@@ -491,6 +500,60 @@ app.post('/api/kick-all', requireAdmin, async (req, res) => {
 });
 
 // ============================================================
+// รูปสินค้า (เก็บในฐานข้อมูล เพราะไฟล์บน Render หายเมื่อ deploy ใหม่)
+// ============================================================
+function detectImageType(data) {
+    if (!Buffer.isBuffer(data)) return null;
+    if (data.subarray(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg';
+    if (data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+    return null;
+}
+
+app.get('/api/product-image', requireLogin, async (req, res) => {
+    try {
+        const result = await pool.query('SELECT mime, data FROM product_images WHERE product_id = $1', [String(req.query.id || '')]);
+        if (result.rows.length === 0) return res.status(404).json({ success: false, message: 'ยังไม่มีรูป' });
+        res.set({ 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff' });
+        res.type(result.rows[0].mime).send(result.rows[0].data);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, message: 'โหลดรูปไม่สำเร็จ' });
+    }
+});
+
+app.put('/api/product-image', requireLogin, express.raw({ type: 'image/*', limit: '2mb' }), async (req, res) => {
+    const productId = String(req.query.id || '');
+    const mime = detectImageType(req.body);
+    if (!mime) return res.status(400).json({ success: false, message: 'ใช้ได้เฉพาะรูป JPG หรือ PNG' });
+
+    try {
+        await pool.query(
+            `INSERT INTO product_images (product_id, mime, data) VALUES ($1, $2, $3)
+             ON CONFLICT (product_id) DO UPDATE SET mime = $2, data = $3`,
+            [productId, mime, req.body]
+        );
+        await addHistory('EDIT', productId, req.user.id);
+        res.json({ success: true });
+    } catch (err) {
+        if (err.code === '23503') return res.status(404).json({ success: false, message: 'ไม่พบสินค้านี้ กรุณารีเฟรชหน้า' });
+        console.error(err);
+        res.status(500).json({ success: false, message: 'บันทึกรูปไม่สำเร็จ' });
+    }
+});
+
+app.delete('/api/product-image', requireLogin, async (req, res) => {
+    const productId = String(req.query.id || '');
+    try {
+        const result = await pool.query('DELETE FROM product_images WHERE product_id = $1', [productId]);
+        if (result.rowCount > 0) await addHistory('EDIT', productId, req.user.id);
+        res.json({ success: true });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, message: 'ลบรูปไม่สำเร็จ' });
+    }
+});
+
+// ============================================================
 // 1. ADD PRODUCT
 // ============================================================
 app.post('/save', async (req, res) => {
@@ -741,6 +804,12 @@ app.post('/api/history/add', async (req, res) => {
 // ==========================================
 // START SERVER
 // ==========================================
+// ไฟล์ใหญ่เกินกำหนด
+app.use((err, req, res, next) => {
+    if (err.type !== 'entity.too.large') return next(err);
+    res.status(413).json({ success: false, message: 'ไฟล์ใหญ่เกินไป' });
+});
+
 async function startServer() {
     try {
         await initDatabase();

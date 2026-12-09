@@ -1,0 +1,101 @@
+/* ป๊อปอัปรูปและรายละเอียดสินค้า (หน้า Inventory และ Location Finder) */
+
+.product-link {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: #8fb4ff;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.product-link:hover, .product-link:focus-visible { text-decoration-color: currentColor; }
+body.light-mode .product-link { color: #1d4ed8; }
+
+.product-dialog {
+    width: min(740px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    background: var(--bg-card);
+    color: var(--text-main);
+    overflow: auto;
+}
+.product-dialog::backdrop { background: rgba(2, 8, 23, 0.7); }
+
+.product-dialog-body { position: relative; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; padding: 24px; }
+
+/* กรอบรูปแนวนอน 3:2 รูปแนวตั้งก็เห็นครบไม่ถูกตัด */
+.product-photo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 3 / 2;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--text-muted);
+    font-size: 14px;
+    overflow: hidden;
+}
+.product-photo img { display: block; width: 100%; height: 100%; object-fit: contain; background: #ffffff; }
+.product-dialog [hidden] { display: none; }
+
+.product-info { min-width: 0; }
+.product-info h3 { margin-right: 44px; margin-bottom: 14px; font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.product-info dl > div { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border-color); }
+.product-info dt { font-size: 13px; color: var(--text-muted); }
+.product-info dd { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.product-info dd.low { color: #fb7185; }
+body.light-mode .product-info dd.low { color: #be123c; }
+
+.product-message { min-height: 20px; margin-top: 10px; font-size: 14px; color: var(--accent-color); }
+body.light-mode .product-message { color: #047857; }
+.product-message.error, body.light-mode .product-message.error { color: #e11d48; }
+
+.product-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.product-actions button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: #00E5AB;
+    color: #04211B;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+body.light-mode .product-actions button { background: #047857; color: #ffffff; }
+.product-actions button.remove, body.light-mode .product-actions button.remove { border-color: var(--border-color); background: transparent; color: var(--text-main); }
+.product-actions button:disabled { opacity: 0.5; cursor: wait; }
+
+.product-close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--text-main); font-size: 28px; line-height: 1; cursor: pointer; }
+.product-close:hover { background: rgba(148, 163, 184, 0.2); }
+
+/* แถบสีตัวต้านทาน */
+.product-message:empty { min-height: 0; margin: 0; }
+.resistor-bands:empty { display: none; }
+.resistor-bands { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.resistor-bands h4 { margin-bottom: 8px; font-size: 13px; font-weight: 400; color: var(--text-muted); }
+.resistor-bands svg { display: block; width: 100%; max-width: 280px; }
+.band-names { margin-top: 8px; font-size: 14px; font-weight: 600; }
+.band-note { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
+
+@media (max-width: 700px) {
+    .product-dialog-body { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; }
+    .product-media { order: 2; }
+    .product-info { display: contents; }
+    .product-info h3 { order: 1; margin-bottom: 0; }
+    .product-info dl { order: 3; }
+    .product-photo { max-width: 300px; margin: 0 auto; }
+    .product-actions { justify-content: center; }
+    .product-message, .resistor-bands { text-align: center; }
+    .resistor-bands svg { margin: 0 auto; }
+}

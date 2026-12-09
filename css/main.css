@@ -746,3 +746,35 @@ body.light-mode .log {
         white-space: nowrap; 
     }
 }
+
+/* ================= การ์ดที่กดได้ ================= */
+.card-link { color: inherit; text-decoration: none; cursor: pointer; }
+.card-link:focus-visible { outline: 3px solid rgba(244, 63, 94, 0.6); outline-offset: 3px; }
+
+/* ================= กราฟแท่งแนวนอน (เห็นชื่อประเภทเต็ม) ================= */
+.bar-chart-wrapper, body.light-mode .bar-chart-wrapper {
+    height: auto;
+    min-height: 260px;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 12px 4px 0;
+    border-bottom: 0;
+}
+.bar-group { display: grid; grid-template-columns: 96px minmax(0, 1fr) 48px; align-items: center; gap: 10px; flex: none; height: 26px; }
+.bar-label { max-width: none; margin: 0; overflow: visible; font-size: 12px; text-align: left; }
+.bar-track { height: 16px; border-radius: 4px; background: rgba(148, 163, 184, 0.16); }
+.bar { max-width: none; min-height: 0; height: 100%; border-radius: 4px; transition: width 0.4s ease; }
+.bar-value { margin: 0; font-size: 13px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+body.light-mode .bar-label, body.light-mode .bar-value { color: #334155; }
+
+/* ================= สีที่อ่านชัดทั้งสองโหมด ================= */
+.log-user { margin-bottom: 2px; font-size: 12px; color: var(--text-muted); }
+.log-product { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.log-user strong, .log-product strong { color: var(--text-main); }
+body.light-mode .log-time { color: #64748b; }
+.tracking-id { color: #8fb4ff; font-weight: 600; }
+body.light-mode .tracking-id { color: #1d4ed8; }
+.movement-time { color: var(--text-muted); }
+body.light-mode .low-tag, body.light-mode .qty-text.low { color: #be123c; }

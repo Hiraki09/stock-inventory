@@ -214,7 +214,10 @@ function restoreView() {
         console.warn("Cannot restore view:", e);
     }
 
-    view = view || { page: 1, rows: "10", search: "", type: "", lowOnly: false, scroll: 0 };
+    // มาจากการ์ด "สินค้าใกล้หมด" ของ Dashboard: Inventory.html?low=1
+    const lowFromLink = new URLSearchParams(window.location.search).get("low") === "1";
+
+    view = view || { page: 1, rows: "10", search: "", type: "", lowOnly: lowFromLink, scroll: 0 };
 
     document.getElementById("rowsPerPageSelect").value = view.rows;
     document.getElementById("search").value = view.search;
@@ -544,7 +547,7 @@ function renderTable() {
         let tr = document.createElement("tr");
 
         tr.innerHTML = `
-            <td class="product-id">${escapeHtml(id || '-')}</td>
+            <td class="product-id"><button type="button" class="product-link" translate="no">${escapeHtml(id || '-')}</button></td>
             <td>${escapeHtml(type || '-')}</td>
             <td>${escapeHtml(footprint || '-')}</td>
             <td>${escapeHtml(devCategory || '-')}</td>
@@ -554,13 +557,19 @@ function renderTable() {
                 ${formattedQty}
                 ${isLow ? '<span class="low-text">(LOW)</span>' : ''}
             </td>
-            <td><b style="color: #38bdf8;">${escapeHtml(location || 'R11')}</b></td>
+            <td><b class="drawer-code">${escapeHtml(location || 'R11')}</b></td>
             <td class="date">${displayDate}</td>
             <td>
                 <span class="edit" onclick="editItem(this)">EDIT</span>
                 <span class="delete" onclick="deleteItem(this)">🗑</span>
             </td>
         `;
+
+        // กดรหัสสินค้า = ดูรูปและรายละเอียด
+        tr.querySelector(".product-link").onclick = () => openProductDetail({
+            id, type, footprint, deviceType: devCategory, cost: devValue,
+            durability: resistance, quantity: qtyStr, location, date: dateStr
+        });
 
         tbody.appendChild(tr);
     });

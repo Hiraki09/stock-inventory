@@ -23,7 +23,11 @@ async function loadInventoryData() {
                 type: cols[1],
                 detail: cols[3] !== '-' ? cols[3] : cols[2],
                 qty: cols[6],
-                drawer: cols[8] || 'R11'
+                drawer: cols[8] || 'R11',
+                product: {
+                    id: cols[0], type: cols[1], footprint: cols[2], deviceType: cols[3], cost: cols[4],
+                    durability: cols[5], quantity: cols[6], date: cols[7], location: cols[8]
+                }
             });
         });
 
@@ -47,10 +51,13 @@ function renderList(items) {
         const div = document.createElement('div');
         div.className = 'list-item';
         div.innerHTML = `
-            <div class="list-item-title">${escapeHtml(item.id)} - ${escapeHtml(item.detail)}</div>
+            <div class="list-item-title"><button type="button" class="product-link" translate="no">${escapeHtml(item.id)}</button> - ${escapeHtml(item.detail)}</div>
             <div class="list-item-sub">Type: ${escapeHtml(item.type)} | Qty: ${escapeHtml(item.qty)} | Drawer: <b>${escapeHtml(item.drawer)}</b></div>
         `;
         div.onclick = () => selectItem(item, div);
+
+        // กดรหัสสินค้า = ไฮไลต์ลิ้นชัก และเปิดรูปกับรายละเอียด
+        div.querySelector('.product-link').onclick = () => openProductDetail(item.product);
         listContainer.appendChild(div);
     });
 }
@@ -64,7 +71,7 @@ function selectItem(item, element) {
     const targetDrawer = document.querySelector(`.drawer[data-drawer="${item.drawer}"]`);
     if (targetDrawer) {
         targetDrawer.classList.add('highlighted');
-        document.getElementById('statusText').innerHTML = `Highlighting: <b>${escapeHtml(item.id)}</b> at drawer <span style="color:#38bdf8">${escapeHtml(item.drawer)}</span>`;
+        document.getElementById('statusText').innerHTML = `Highlighting: <b>${escapeHtml(item.id)}</b> at drawer <span class="drawer-code">${escapeHtml(item.drawer)}</span>`;
     }
 }
 
@@ -77,7 +84,7 @@ function filterByDrawer(drawerName) {
         targetDrawer.classList.add('highlighted');
     }
 
-    document.getElementById('statusText').innerHTML = `Showing items in drawer: <span style="color:#38bdf8">${drawerName}</span>`;
+    document.getElementById('statusText').innerHTML = `Showing items in drawer: <span class="drawer-code">${drawerName}</span>`;
     filterItems();
 }
 

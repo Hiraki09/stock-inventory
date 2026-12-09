@@ -98,3 +98,8 @@ body.light-mode .cabinet-container { background: #ffffff; border: 1px solid #cbd
 @media (max-width: 900px) {
     .content-layout { grid-template-columns: 1fr; }
 }
+
+/* สีที่อ่านชัดทั้งสองโหมด */
+.drawer-code { color: #38bdf8; font-weight: 700; }
+body.light-mode .drawer-code { color: #0f766e; }
+body.light-mode .cabinet-status-text { color: #475569; }
