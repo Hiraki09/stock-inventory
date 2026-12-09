@@ -513,17 +513,26 @@ app.post('/save', async (req, res) => {
 
     try {
         const existingResult = await pool.query(
-            'SELECT quantity FROM inventory WHERE product_id = $1',
+            'SELECT product_id, cost, durability, quantity, location FROM inventory WHERE product_id = $1',
             [productId]
         );
 
         if (existingResult.rows.length > 0) {
-            const existing = existingResult.rows[0];
-            const totalQuantity = (existing.quantity || 0) + newQuantity;
+            // รหัสซ้ำ: ยังไม่รวมยอดจนกว่าผู้ใช้จะกดยืนยัน
+            if (data.confirmMerge !== true) {
+                return res.status(409).json({
+                    success: false,
+                    error: `รหัส ${productId} มีอยู่แล้ว ระบบยังไม่ได้บันทึก`,
+                    existing: existingResult.rows[0]
+                });
+            }
 
+            // บวกจากยอดล่าสุดในฐานข้อมูล และคงตำแหน่งเดิมไว้ (ใช้ตำแหน่งใหม่เฉพาะเมื่อเดิมเป็น "-")
             await pool.query(
-                'UPDATE inventory SET quantity = $1, location = $2, updated_at = $3 WHERE product_id = $4',
-                [totalQuantity, location, currentDateTime, productId]
+                `UPDATE inventory SET quantity = quantity + $1,
+                 location = CASE WHEN COALESCE(location, '-') = '-' THEN $2 ELSE location END,
+                 updated_at = $3 WHERE product_id = $4`,
+                [newQuantity, location, currentDateTime, productId]
             );
 
             await addHistory('EDIT', productId, username);

@@ -3,6 +3,7 @@ let allRowsData = [];
 let filteredData = [];
 let currentPage = 1;
 let rowsPerPage = 10;
+const LOW_STOCK = 3; // เหลือเท่านี้หรือน้อยกว่า = ของเหลือน้อย
 const DELETE_PASSCODE = "312065";
 let targetDeleteId = null; 
 let currentEditOldId = null; 
@@ -127,6 +128,7 @@ function changeRowsPerPage() {
 document.addEventListener(
     "DOMContentLoaded",
     function() {
+        restoreView();
         loadInventory();
     }
 );
@@ -176,7 +178,51 @@ function parseInventoryData(textData) {
         allRowsData.push(cols);
     });
 
-    searchInventory();
+    // โหลดข้อมูลใหม่แล้วอยู่หน้าเดิม
+    applyFilters();
+
+    if (savedScroll) {
+        document.querySelector(".main").scrollTop = savedScroll;
+        savedScroll = 0;
+    }
+}
+
+/* ================= จำหน้าที่ดูอยู่ (ใช้ตอนกด F5) ================= */
+const VIEW_KEY = "inventoryView";
+let savedScroll = 0;
+
+window.addEventListener("pagehide", function() {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({
+        page: currentPage,
+        rows: document.getElementById("rowsPerPageSelect").value,
+        search: document.getElementById("search").value,
+        type: document.getElementById("typeFilter").value,
+        lowOnly: document.getElementById("lowOnly").checked,
+        scroll: document.querySelector(".main").scrollTop
+    }));
+});
+
+function restoreView() {
+    // คืนค่าเฉพาะตอนรีเฟรช ถ้าเข้ามาจากเมนูให้เริ่มหน้า 1 ตามปกติ
+    const navigation = performance.getEntriesByType("navigation")[0];
+    const isReload = navigation && navigation.type === "reload";
+    let view = null;
+
+    try {
+        view = isReload ? JSON.parse(sessionStorage.getItem(VIEW_KEY)) : null;
+    } catch (e) {
+        console.warn("Cannot restore view:", e);
+    }
+
+    view = view || { page: 1, rows: "10", search: "", type: "", lowOnly: false, scroll: 0 };
+
+    document.getElementById("rowsPerPageSelect").value = view.rows;
+    document.getElementById("search").value = view.search;
+    document.getElementById("typeFilter").value = view.type;
+    document.getElementById("lowOnly").checked = view.lowOnly;
+    rowsPerPage = parseInt(view.rows, 10) || 10;
+    currentPage = view.page;
+    savedScroll = view.scroll;
 }
 
 /* ================= REFRESH ================= */
@@ -489,7 +535,7 @@ function renderTable() {
 
         let qtyNum = parseInt(qtyStr, 10) || 0;
         let formattedQty = qtyNum.toLocaleString('en-US');
-        let isLow = qtyNum <= 3;
+        let isLow = isLowStock(cols);
 
         let displayDate = dateStr
             ? dateStr.replace(' ', '<br>')
@@ -586,14 +632,30 @@ function renderPagination(totalPages) {
 }
 
 /* ================= SEARCH + TYPE FILTER ================= */
+function isLowStock(cols) {
+    return (parseInt(cols[6], 10) || 0) <= LOW_STOCK;
+}
+
+/* ค้นหาหรือเปลี่ยนตัวกรอง = เริ่มที่หน้า 1 */
 function searchInventory() {
+    currentPage = 1;
+    applyFilters();
+}
+
+/* กรองข้อมูลโดยอยู่หน้าเดิม */
+function applyFilters() {
     let query = document.getElementById("search").value.toLowerCase().trim();
     let typeValue = document.getElementById("typeFilter").value.toLowerCase();
+    let lowOnly = document.getElementById("lowOnly").checked;
+
+    document.getElementById("lowCount").innerText = allRowsData.filter(isLowStock).length;
 
     filteredData = allRowsData.filter(cols => {
         if (typeValue && (cols[1] || "").toLowerCase() !== typeValue) {
             return false;
         }
+
+        if (lowOnly && !isLowStock(cols)) return false;
 
         if (!query) return true;
 
@@ -614,7 +676,6 @@ function searchInventory() {
                location.includes(query);
     });
 
-    currentPage = 1;
     renderTable();
 }
 

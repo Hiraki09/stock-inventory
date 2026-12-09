@@ -242,21 +242,48 @@ async function saveProduct(event) {
     // รูปแบบการจัดเก็บข้อมูลแบบมีช่องตู้ location ต่อท้าย (ตำแหน่งที่ 9)
     const lineData = `${productId} | ${type} | ${footprintName} | ${deviceTypeName} | ${cost} | ${durability} | ${quantity} | ${timeFormatted} | ${location}`;
 
-    try {
+    async function sendSave(confirmMerge) {
         const response = await fetch('/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
                 line: lineData,
                 location: location, // ส่งค่า location แยกไปให้ server ด้วย
-                user: currentUsername 
+                user: currentUsername,
+                confirmMerge: confirmMerge
             })
         });
+        return response.json();
+    }
 
-        const result = await response.json();
+    // กันกดบันทึกซ้ำระหว่างรอ
+    const saveButton = event.target.querySelector('button[type="submit"]');
+    saveButton.disabled = true;
+
+    try {
+        let result = await sendSave(false);
+        let savedLocation = location;
+
+        // รหัสซ้ำ: ถามก่อนว่าจะบวกเพิ่มจากของเดิมไหม
+        if (result.existing) {
+            const old = result.existing;
+            const oldLocation = old.location || '-';
+            savedLocation = oldLocation === '-' ? location : oldLocation;
+
+            const agreed = confirm(
+                `มีรหัส ${old.product_id} อยู่แล้ว\n` +
+                `สเปกเดิม: ${old.cost} / ${old.durability}\n` +
+                `คงเหลือ ${old.quantity} ชิ้น ตำแหน่ง ${oldLocation}\n\n` +
+                `ต้องการเพิ่มอีก ${Number(quantity)} ชิ้น (${old.quantity} → ${old.quantity + Number(quantity)}) ไหม?\n` +
+                `ตำแหน่งหลังบันทึก: ${savedLocation}`
+            );
+            if (!agreed) return;
+
+            result = await sendSave(true);
+        }
 
         if (result.success) {
-            alert(`บันทึกข้อมูลสำเร็จโดยผู้ใช้: ${currentUsername}\nPRODUCT ID: ${productId}\nตำแหน่งตู้: ${location}`);
+            alert(`บันทึกข้อมูลสำเร็จโดยผู้ใช้: ${currentUsername}\nPRODUCT ID: ${productId}\nตำแหน่งตู้: ${savedLocation}`);
             document.getElementById("addEquipmentForm").reset();
             onTypeChange();
         } else {
@@ -266,6 +293,8 @@ async function saveProduct(event) {
     } catch (err) {
         console.error(err);
         alert("ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้ กรุณาตรวจสอบว่าเปิด Node.js Server อยู่หรือไม่");
+    } finally {
+        saveButton.disabled = false;
     }
 }
 

@@ -651,3 +651,13 @@ body.light-mode .delete-modal-content p {
         gap: 12px; 
     }
 }
+
+/* ================= ช่องติ๊กโชว์ของเหลือน้อย ================= */
+.search-area { display: flex; align-items: center; gap: 16px; }
+.low-filter { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; font-size: 14px; color: var(--text-main); cursor: pointer; }
+.low-filter input { width: 18px; height: 18px; accent-color: #10B981; cursor: pointer; }
+.low-count { min-width: 24px; padding: 2px 8px; border-radius: 999px; background: #E11D48; color: #FFFFFF; font-size: 12px; font-weight: 700; text-align: center; }
+
+@media (max-width: 768px) {
+    .search-area { flex-wrap: wrap; gap: 8px; }
+}

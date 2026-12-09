@@ -70,8 +70,13 @@
                 id="search"
                 class="search"
                 placeholder="⌕ Search by Product ID, Equipment Cost, Type..."
-                onkeyup="searchInventory()"
+                oninput="searchInventory()"
             >
+            <label class="low-filter">
+                <input type="checkbox" id="lowOnly" onchange="searchInventory()">
+                <span>Low stock only</span>
+                <span id="lowCount" class="low-count">0</span>
+            </label>
         </div>
 
         <!-- ================= TABLE ================= -->
