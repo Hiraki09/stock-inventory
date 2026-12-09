@@ -22,7 +22,8 @@
 <script src="js/layout.js" data-page="history"></script>
 
 <!-- ================= MAIN ================= -->
-<main class="main">
+<!-- ซ่อนไว้จนกว่า server จะยืนยันว่าเป็นแอดมิน (js/history.js เป็นคนเปิด) -->
+<main class="main" style="visibility: hidden">
     <div class="header">
         <div class="title-area">
             <button class="menu-button" onclick="toggleSidebar()" title="Show/Hide Menu">☰</button>
@@ -32,6 +33,7 @@
             </div>
         </div>
         <div class="controls">
+            <a class="export-btn" href="/api/export/history">Export Excel</a>
             <input type="text" id="searchInput" class="search" placeholder="Search logs...">
         </div>
     </div>

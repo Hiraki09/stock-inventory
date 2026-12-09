@@ -1,33 +1,23 @@
 /* ผู้ใช้ที่ Login อยู่ (มาจาก js/layout.js) */
 const currentUserObj = getCurrentUser();
 
-// กำหนดรายชื่อบัญชีแอดมินและรหัสผ่านของแต่ละคน (สามารถเพิ่มรายชื่อและเปลี่ยนรหัสผ่านได้ที่นี่)
-const ADMIN_ACCOUNTS = [
-    { email: "admin@cbv.com", password: "admin3120654" },
-    { email: "faa@cbv.com", password: "thepthut" },
-    // ตัวอย่างการเพิ่มแอดมินคนอื่นๆ เพิ่มเติม:
-    // { email: "manager@cbv.com", password: "managerpass123" }
-];
-
 let historyData = [];
 let currentPage = 1;
 let rowsPerPage = 10;
 let filteredData = [];
 
-document.addEventListener("DOMContentLoaded", () => {
-    const userEmailLower = currentUserObj && currentUserObj.email ? currentUserObj.email.toLowerCase() : "";
+/* รายชื่อแอดมินอยู่ที่ ADMIN_EMAILS ใน server.js และ server เป็นคนตรวจสิทธิ์ */
+document.addEventListener("DOMContentLoaded", async () => {
+    const user = await window.sessionCheck;
+    if (!localStorage.getItem("loggedInUser")) return;   // layout.js กำลังพาไปหน้า Login
 
-    // ตรวจสอบว่าอีเมลของผู้ใช้ตรงกับรายชื่อแอดมินที่ตั้งไว้หรือไม่
-    const currentAdmin = ADMIN_ACCOUNTS.find(a => a.email.toLowerCase() === userEmailLower);
-
-    if (!currentUserObj || !currentAdmin) {
-        alert("หน้านี้สำหรับผู้ดูแลระบบ (Admin) เท่านั้น!");
+    if (!user || !user.isAdmin) {
+        alert(user ? "หน้านี้สำหรับผู้ดูแลระบบ (Admin) เท่านั้น!" : "Cannot connect to server");
         window.location.href = "main.HTML";
         return;
     }
 
-    if (sessionStorage.getItem('historyUnlocked') === 'true') {
-        document.getElementById('historyAuthModal').classList.remove('show');
+    if (sessionStorage.getItem('historyUnlocked') === user.email) {
         initAdminPage();
     } else {
         document.getElementById('historyAuthModal').classList.add('show');
@@ -35,25 +25,33 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 
-function verifyAdminPassword() {
-    const enteredPassword = document.getElementById('historyPasswordInput').value;
-    const userEmailLower = currentUserObj && currentUserObj.email ? currentUserObj.email.toLowerCase() : "";
-    
-    // ค้นหารหัสผ่านที่ตรงกับอีเมลของแอดมินที่กำลัง Login อยู่
-    const currentAdmin = ADMIN_ACCOUNTS.find(a => a.email.toLowerCase() === userEmailLower);
+async function verifyAdminPassword() {
+    const input = document.getElementById('historyPasswordInput');
 
-    if (currentAdmin && currentAdmin.password === enteredPassword) {
-        sessionStorage.setItem('historyUnlocked', 'true');
-        document.getElementById('historyAuthModal').classList.remove('show');
-        initAdminPage();
-    } else {
-        alert('รหัสผ่าน Admin ไม่ถูกต้อง!');
-        document.getElementById('historyPasswordInput').value = '';
-        document.getElementById('historyPasswordInput').focus();
+    try {
+        const res = await fetch('/api/admin/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: input.value })
+        });
+        const result = await res.json();
+
+        if (result.success) {
+            sessionStorage.setItem('historyUnlocked', currentUserObj.email);
+            document.getElementById('historyAuthModal').classList.remove('show');
+            initAdminPage();
+        } else {
+            alert(result.message);
+            input.value = '';
+            input.focus();
+        }
+    } catch (e) {
+        alert('Cannot connect to server');
     }
 }
 
 function initAdminPage() {
+    document.querySelector('.main').style.visibility = 'visible';
     loadHistory();
     loadActiveUsers();
     setInterval(loadActiveUsers, 5000);
@@ -87,7 +85,7 @@ async function kickUser(email) {
         const res = await fetch('/api/kick-user', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, adminEmail: currentUserObj.email, by: currentUserObj.id })
+            body: JSON.stringify({ email })
         });
         const result = await res.json();
         if (result.success) loadActiveUsers();
@@ -103,7 +101,7 @@ async function kickAllUsers() {
         const res = await fetch('/api/kick-all', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ adminEmail: currentUserObj.email, by: currentUserObj.id })
+            body: JSON.stringify({})
         });
         const result = await res.json();
         if (result.success) loadActiveUsers();
@@ -135,7 +133,7 @@ async function clearAllInventory() {
         const res = await fetch('/api/inventory/reset', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user: currentUserObj.id })
+            body: JSON.stringify({})
         });
         const result = await res.json();
         if (result.success) {

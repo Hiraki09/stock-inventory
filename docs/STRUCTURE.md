@@ -216,8 +216,8 @@ js/i18n.js
 js/add.js และ js/inventory.js
 footprintOptions, deviceTypeOptions (ต้องแก้ทั้งสองไฟล์ให้ตรงกัน)
 ใครเป็นแอดมิน
-js/history.js
-ADMIN_EMAIL
+server.js
+ADMIN_EMAILS
 API หรือฐานข้อมูล
 server.js
 

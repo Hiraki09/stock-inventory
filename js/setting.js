@@ -40,6 +40,7 @@ async function logout() {
         console.error(e);
     }
     localStorage.removeItem("loggedInUser");
+    sessionStorage.removeItem("historyUnlocked");
     window.location.href = "Login.HTML";
 }
 

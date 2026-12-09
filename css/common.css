@@ -418,6 +418,31 @@ html body.light-mode .add-btn:hover {
     background: linear-gradient(135deg, #059669, #047857);
 }
 
+/* ปุ่มส่งออก Excel (หน้า Inventory และ History) */
+.export-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1px solid #00E5AB;
+    border-radius: 7px;
+    color: #00E5AB;
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.export-btn:hover { background: rgba(0, 229, 171, 0.12); }
+
+body.light-mode .export-btn {
+    background: #FFFFFF;
+    border-color: #10B981;
+    color: #047857;
+}
+
+body.light-mode .export-btn:hover { background: #ECFDF5; }
+
 /* ---------- ตาราง ---------- */
 
 html body thead,

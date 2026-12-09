@@ -8,6 +8,16 @@ if (searchInput) {
     });
 }
 
+/* บันทึกล่าสุดสำหรับ Dashboard (ประวัติเต็มดูได้เฉพาะแอดมิน) */
+async function loadRecentActivity() {
+    const response = await fetch("/api/recent-activity", { cache: "no-store" });
+    const result = await response.json();
+    if (!result.success) throw new Error(result.message);
+    return result;
+}
+
+const recentActivity = loadRecentActivity();
+
 /* ================= LOAD INVENTORY FROM inventory.txt ================= */
 
 async function loadInventory() {
@@ -40,26 +50,14 @@ async function loadInventory() {
         let lowStockItems = 0;
         let totalQuantitySum = 0;
 
-        let historyLogs = [];
+        // ความเคลื่อนไหวล่าสุดของสินค้าแต่ละตัว
+        const lastMovement = new Map();
 
         try {
-            const historyResponse = await fetch(
-                "history.txt?v=" + Date.now(),
-                {
-                    cache: "no-store"
-                }
-            );
-
-            if (historyResponse.ok) {
-                const historyText = await historyResponse.text();
-
-                historyLogs = historyText
-                    .split(/\r?\n/)
-                    .map(line => line.trim())
-                    .filter(line => line !== "");
-            }
+            const activity = await recentActivity;
+            activity.perItem.forEach(row => lastMovement.set(row.product_id, row));
         } catch (historyError) {
-            console.warn("Cannot load history.txt:", historyError);
+            console.warn("Cannot load activity:", historyError);
         }
 
         // รวบรวมรายการที่เป็น Low Stock ทั้งหมดก่อน
@@ -96,24 +94,9 @@ async function loadInventory() {
             if (isLow) {
                 lowStockItems++;
 
-                let movementAction = "ADD";
-                let movementTime = addedDate;
-
-                for (let h = historyLogs.length - 1; h >= 0; h--) {
-                    const historyData = historyLogs[h]
-                        .split("|")
-                        .map(value => value.trim());
-
-                    const historyAction = historyData[0];
-                    const historyId = historyData[1];
-                    const historyTime = historyData[2];
-
-                    if (historyId === productId) {
-                        movementAction = historyAction;
-                        movementTime = historyTime || addedDate;
-                        break;
-                    }
-                }
+                const movement = lastMovement.get(productId);
+                const movementAction = movement ? movement.action : "ADD";
+                const movementTime = (movement && movement.time) || addedDate;
 
                 lowStockRowsData.push({
                     productId,
@@ -307,24 +290,7 @@ async function loadLiveLogs() {
     const logsContainer = document.getElementById("liveLogs");
 
     try {
-        const response = await fetch(
-            "/api/history?v=" + Date.now(),
-            {
-                cache: "no-store"
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error("Cannot load history");
-        }
-
-        const result = await response.json();
-
-        if (!result.success) {
-            throw new Error(result.message || "History API Error");
-        }
-
-        const logs = result.logs || [];
+        const logs = (await recentActivity).latest;
 
         logsContainer.innerHTML = "";
 
@@ -338,18 +304,11 @@ async function loadLiveLogs() {
             return;
         }
 
-        const latestLogs = logs.slice(-5).reverse();
-
-        latestLogs.forEach(line => {
-            const data = line
-                .split("|")
-                .map(value => value.trim());
-
-            const action = data[0] || "-";
-            const productId = data[1] || "-";
-            const time = data[2] || "-";
-            // ดึงชื่อ User จากฟิลด์ที่ 4 (index 3) ตามรูปแบบ history line ที่บันทึกไว้
-            const user = data[3] ? data[3].replace(/^\||\|$/g, '') : "Unknown";
+        logs.forEach(row => {
+            const action = row.action || "-";
+            const productId = row.product_id || "-";
+            const time = row.time || "-";
+            const user = row.user || "Unknown";
 
             const log = document.createElement("div");
             log.className = "log";

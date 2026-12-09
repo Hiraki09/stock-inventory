@@ -50,6 +50,7 @@ var MENU_ITEMS = [
     },
     {
         page: 'history',
+        adminOnly: true,
         href: 'history.html',
         icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
               '<path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.7L3 8"></path>' +
@@ -185,8 +186,13 @@ function toggleSidebar() {
             ? ' class="active"'
             : '';
 
+        /* เมนูแอดมิน: ซ่อนไว้ถ้าไม่ใช่แอดมิน (ข้อมูลจริงป้องกันที่ server) */
+        var admin = item.adminOnly
+            ? ' data-admin-only' + (user.isAdmin ? '' : ' style="display:none"')
+            : '';
+
         return (
-            '<a href="' + item.href + '"' + active + '>' +
+            '<a href="' + item.href + '"' + active + admin + '>' +
                 '<span class="icon">' +
                     item.icon +
                 '</span>' +
@@ -247,6 +253,30 @@ function toggleSidebar() {
     if (script) {
         script.insertAdjacentHTML('afterend', html);
     }
+
+    /* ถาม server ว่ายัง Login อยู่ไหม และเป็นแอดมินหรือไม่ */
+    window.sessionCheck = fetch('/api/me', { cache: 'no-store' })
+        .then(function (response) {
+            if (response.status === 401) {
+                localStorage.removeItem('loggedInUser');
+                sessionStorage.removeItem('historyUnlocked');
+                window.location.href = 'Login.HTML';
+                return null;
+            }
+            return response.ok ? response.json() : null;
+        })
+        .then(function (result) {
+            if (!result) return null;
+            localStorage.setItem('loggedInUser', JSON.stringify(result.user));
+            document.querySelectorAll('[data-admin-only]').forEach(function (link) {
+                link.style.display = result.user.isAdmin ? '' : 'none';
+            });
+            return result.user;
+        })
+        .catch(function (error) {
+            console.error('Session check error:', error);
+            return null;
+        });
 
     /* 7. รองรับการปัดหน้าจอบนมือถือ */
 

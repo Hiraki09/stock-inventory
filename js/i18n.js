@@ -36,6 +36,7 @@
         'Delete': 'ลบ',
         'Rows per page:': 'แถวต่อหน้า:',
         'Search...': 'ค้นหา...',
+        'Export Excel': 'ส่งออก Excel',
 
         /* Login */
         'LOGIN': 'เข้าสู่ระบบ',

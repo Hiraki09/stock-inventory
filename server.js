@@ -1,11 +1,23 @@
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
+const writeExcelFile = require('write-excel-file/node');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// ==========================================
+// บัญชีแอดมิน: เห็นหน้า History ได้เฉพาะอีเมลในรายการนี้
+// เพิ่ม/ลบแอดมินที่นี่ที่เดียว (ใช้รหัสผ่าน Login ปกติในตาราง users)
+// ==========================================
+const ADMIN_EMAILS = ['admin@cbv.com', 'faa@cbv.com'];
+const isAdminEmail = email => ADMIN_EMAILS.includes(String(email).toLowerCase());
+
+const SESSION_COOKIE = 'stock_session';
+const SESSION_DAYS = 30;
 
 // ==========================================
 // DATABASE (PostgreSQL / Supabase)
@@ -30,6 +42,16 @@ async function initDatabase() {
             login_time TEXT
         );
     `);
+
+    // ใช้ยืนยันว่าใคร Login อยู่จริง (เก็บเฉพาะ hash ของ token)
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS login_sessions (
+            token_hash TEXT PRIMARY KEY,
+            email      TEXT NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL
+        );
+    `);
+    await pool.query('DELETE FROM login_sessions WHERE expires_at < NOW()');
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -84,6 +106,59 @@ async function initDatabase() {
 // ==========================================
 app.use(cors());
 app.use(express.json());
+
+// ==========================================
+// LOGIN SESSION: server เป็นคนตรวจว่าใคร Login อยู่ ไม่เชื่อค่าจากหน้าเว็บ
+// ==========================================
+const hashToken = token => crypto.createHash('sha256').update(token).digest('hex');
+
+function readSessionToken(req) {
+    const match = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([a-f0-9]{64})(?:;|$)`));
+    return match ? match[1] : null;
+}
+
+function cookieOptions(req) {
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    return { httpOnly: true, sameSite: 'lax', secure, path: '/' };
+}
+
+async function startSession(req, res, email) {
+    const token = crypto.randomBytes(32).toString('hex');
+    await pool.query(
+        `INSERT INTO login_sessions (token_hash, email, expires_at) VALUES ($1, $2, NOW() + INTERVAL '${SESSION_DAYS} days')`,
+        [hashToken(token), email]
+    );
+    res.cookie(SESSION_COOKIE, token, { ...cookieOptions(req), maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
+}
+
+async function requireLogin(req, res, next) {
+    try {
+        const token = readSessionToken(req);
+        const result = token && await pool.query(
+            `SELECT u.id, u.email, u.password FROM login_sessions s
+             JOIN users u ON LOWER(u.email) = LOWER(s.email)
+             WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
+            [hashToken(token)]
+        );
+        if (!result || result.rows.length === 0) {
+            return res.status(401).json({ success: false, message: 'กรุณา Login ใหม่' });
+        }
+        req.user = result.rows[0];
+        next();
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, message: 'ตรวจสอบสิทธิ์ไม่สำเร็จ' });
+    }
+}
+
+function requireAdmin(req, res, next) {
+    requireLogin(req, res, () => {
+        if (!isAdminEmail(req.user.email)) {
+            return res.status(403).json({ success: false, message: 'หน้านี้สำหรับผู้ดูแลระบบ (Admin) เท่านั้น!' });
+        }
+        next();
+    });
+}
 
 // ==========================================
 // FUNCTION: วันที่และเวลา
@@ -204,7 +279,7 @@ app.get('/api/inventory', async (req, res) => {
     }
 });
 
-app.get('/history.txt', async (req, res) => {
+app.get('/history.txt', requireAdmin, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM history ORDER BY id ASC');
         const text = result.rows.map(formatHistoryLine).join('\n') + (result.rows.length ? '\n' : '');
@@ -212,6 +287,61 @@ app.get('/history.txt', async (req, res) => {
     } catch (err) {
         console.error(err);
         res.status(500).send('');
+    }
+});
+
+// ==========================================
+// EXPORT EXCEL (ส่งออกอย่างเดียว ไม่แก้ข้อมูล)
+// columns = [หัวตาราง, ชื่อคอลัมน์ในฐานข้อมูล, ความกว้าง]
+// ==========================================
+async function sendExcel(res, name, columns, rows) {
+    const header = columns.map(([title]) => ({ value: title, fontWeight: 'bold' }));
+    const data = rows.map(row => columns.map(([, key]) => typeof row[key] === 'number'
+        ? { value: row[key], type: Number }
+        : { value: String(row[key] || '-'), type: String, format: '@' }));  // @ = ข้อความ กัน Excel แปลงค่าเอง
+
+    const file = await writeExcelFile([header, ...data], {
+        sheet: name,
+        columns: columns.map(([, , width]) => ({ width })),
+        stickyRowsCount: 1
+    }).toBuffer();
+
+    res.set('Content-Disposition', `attachment; filename="${name}-${getCurrentDateTime().slice(0, 10)}.xlsx"`);
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(file);
+}
+
+app.get('/api/export/inventory', async (req, res) => {
+    try {
+        const result = await pool.query('SELECT * FROM inventory ORDER BY product_id ASC');
+        await sendExcel(res, 'inventory', [
+            ['Product ID', 'product_id', 30],
+            ['Type', 'type', 13],
+            ['Footprint', 'footprint', 20],
+            ['Device Type', 'device_type', 28],
+            ['Equipment Cost', 'cost', 20],
+            ['Durability', 'durability', 18],
+            ['Quantity', 'quantity', 11],
+            ['Location', 'location', 11],
+            ['Date', 'updated_at', 21]
+        ], result.rows);
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('ส่งออก Excel ไม่สำเร็จ กรุณาลองใหม่');
+    }
+});
+
+app.get('/api/export/history', requireAdmin, async (req, res) => {
+    try {
+        const result = await pool.query('SELECT * FROM history ORDER BY id DESC');
+        await sendExcel(res, 'history', [
+            ['Action', 'action', 18],
+            ['Product ID', 'product_id', 30],
+            ['Date', 'time', 21],
+            ['User', 'user', 20]
+        ], result.rows);
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('ส่งออก Excel ไม่สำเร็จ กรุณาลองใหม่');
     }
 });
 
@@ -287,6 +417,8 @@ app.post('/api/login', async (req, res) => {
             ON CONFLICT (email) DO UPDATE SET login_time = $2
         `, [user.email, loginTime]);
 
+        await startSession(req, res, user.email);
+
         // บันทึกประวัติลง history
         await addHistory('LOGIN', '-', user.id);
 
@@ -294,7 +426,8 @@ app.post('/api/login', async (req, res) => {
             success: true,
             user: {
                 id: user.id,
-                email: user.email
+                email: user.email,
+                isAdmin: isAdminEmail(user.email)
             }
         });
     } catch (err) {
@@ -303,10 +436,23 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
+// ใคร Login อยู่ และเป็นแอดมินไหม
+app.get('/api/me', requireLogin, (req, res) => {
+    res.json({ success: true, user: { id: req.user.id, email: req.user.email, isAdmin: isAdminEmail(req.user.email) } });
+});
+
+// ยืนยันรหัสผ่านอีกครั้งก่อนเปิดหน้า History
+app.post('/api/admin/verify', requireAdmin, (req, res) => {
+    if (req.body.password !== req.user.password) {
+        return res.status(403).json({ success: false, message: 'รหัสผ่าน Admin ไม่ถูกต้อง!' });
+    }
+    res.json({ success: true });
+});
+
 // ============================================================
 // API ACTIVE USERS & KICK (เพิ่มใหม่เพื่อให้หน้า History ควบคุมได้)
 // ============================================================
-app.get('/api/active-users', async (req, res) => {
+app.get('/api/active-users', requireAdmin, async (req, res) => {
     try {
         const result = await pool.query('SELECT email, login_time FROM active_sessions ORDER BY login_time DESC');
         res.json({ success: true, users: result.rows });
@@ -316,14 +462,15 @@ app.get('/api/active-users', async (req, res) => {
     }
 });
 
-app.post('/api/kick-user', async (req, res) => {
-    const { email, adminEmail, by } = req.body;
+app.post('/api/kick-user', requireAdmin, async (req, res) => {
+    const { email } = req.body;
     if (!email) {
         return res.status(400).json({ success: false, message: 'ไม่พบอีเมลผู้ใช้' });
     }
     try {
         await pool.query('DELETE FROM active_sessions WHERE LOWER(email) = LOWER($1)', [email]);
-        await addHistory('KICK', '-', by || adminEmail || 'Admin');
+        await pool.query('DELETE FROM login_sessions WHERE LOWER(email) = LOWER($1)', [email]);
+        await addHistory('KICK', '-', req.user.id);
         res.json({ success: true, message: `เตะผู้ใช้ ${email} สำเร็จ` });
     } catch (err) {
         console.error('Error kicking user:', err);
@@ -331,15 +478,11 @@ app.post('/api/kick-user', async (req, res) => {
     }
 });
 
-app.post('/api/kick-all', async (req, res) => {
-    const { adminEmail, by } = req.body;
+app.post('/api/kick-all', requireAdmin, async (req, res) => {
     try {
-        if (adminEmail) {
-            await pool.query('DELETE FROM active_sessions WHERE LOWER(email) != LOWER($1)', [adminEmail]);
-        } else {
-            await pool.query('DELETE FROM active_sessions');
-        }
-        await addHistory('KICK_ALL', '-', by || adminEmail || 'Admin');
+        await pool.query('DELETE FROM active_sessions WHERE LOWER(email) != LOWER($1)', [req.user.email]);
+        await pool.query('DELETE FROM login_sessions WHERE LOWER(email) != LOWER($1)', [req.user.email]);
+        await addHistory('KICK_ALL', '-', req.user.id);
         res.json({ success: true, message: 'เตะผู้ใช้อื่นทั้งหมดสำเร็จ' });
     } catch (err) {
         console.error('Error kicking all users:', err);
@@ -501,7 +644,7 @@ app.post('/api/edit-item', async (req, res) => {
 // ============================================================
 // 4. API อ่าน HISTORY
 // ============================================================
-app.get('/api/history', async (req, res) => {
+app.get('/api/history', requireAdmin, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM history ORDER BY id ASC');
         const logs = result.rows.map(formatHistoryLine);
@@ -512,7 +655,22 @@ app.get('/api/history', async (req, res) => {
     }
 });
 
-app.post('/api/clear-history', async (req, res) => {
+// Dashboard ของทุกคน: บันทึกล่าสุด 5 รายการ และความเคลื่อนไหวล่าสุดของสินค้าแต่ละตัว
+app.get('/api/recent-activity', requireLogin, async (req, res) => {
+    try {
+        const latest = await pool.query('SELECT * FROM history ORDER BY id DESC LIMIT 5');
+        const perItem = await pool.query(
+            `SELECT DISTINCT ON (product_id) product_id, action, time FROM history
+             WHERE product_id <> '-' ORDER BY product_id, id DESC`
+        );
+        res.json({ success: true, latest: latest.rows, perItem: perItem.rows });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, message: 'อ่านประวัติไม่ได้' });
+    }
+});
+
+app.post('/api/clear-history', requireAdmin, async (req, res) => {
     try {
         await pool.query('DELETE FROM history');
         res.json({ success: true, message: 'ล้างประวัติสำเร็จ' });
@@ -522,7 +680,7 @@ app.post('/api/clear-history', async (req, res) => {
     }
 });
 
-app.post('/api/history/reset', async (req, res) => {
+app.post('/api/history/reset', requireAdmin, async (req, res) => {
     try {
         await pool.query('DELETE FROM history');
         res.json({ success: true, message: 'ล้างประวัติสำเร็จ' });
@@ -532,10 +690,10 @@ app.post('/api/history/reset', async (req, res) => {
     }
 });
 
-app.post('/api/inventory/reset', async (req, res) => {
+app.post('/api/inventory/reset', requireAdmin, async (req, res) => {
     try {
         await pool.query('DELETE FROM inventory');
-        await addHistory('RESET_INVENTORY', '-', req.body.user || 'Unknown');
+        await addHistory('RESET_INVENTORY', '-', req.user.id);
         res.json({ success: true, message: 'ลบข้อมูล Inventory ทั้งหมดสำเร็จ' });
     } catch (err) {
         console.error(err);
@@ -556,6 +714,12 @@ app.post('/api/history/add', async (req, res) => {
 
         if (actionType === 'LOGOUT' && email) {
             await pool.query('DELETE FROM active_sessions WHERE LOWER(email) = LOWER($1)', [email]);
+        }
+
+        if (actionType === 'LOGOUT') {
+            const token = readSessionToken(req);
+            if (token) await pool.query('DELETE FROM login_sessions WHERE token_hash = $1', [hashToken(token)]);
+            res.clearCookie(SESSION_COOKIE, cookieOptions(req));
         }
 
         res.json({ success: true, message: 'บันทึกประวัติเซสชันสำเร็จ' });

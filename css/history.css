@@ -382,3 +382,7 @@ body.light-mode .modal-input { background: #f1f5f9; border: 1px solid #cbd5e1; c
         width: 100%; 
     }
 }
+
+/* ปุ่มส่งออก Excel ข้างช่องค้นหา */
+.controls { display: flex; align-items: center; gap: 12px; }
+@media (max-width: 768px) { .controls .search { width: auto; flex: 1; min-width: 0; } }

@@ -43,7 +43,8 @@ async function login(event) {
 
             const currentUser = {
                 id: result.user.id,
-                email: result.user.email
+                email: result.user.email,
+                isAdmin: result.user.isAdmin
             };
 
             localStorage.setItem("loggedInUser", JSON.stringify(currentUser));
