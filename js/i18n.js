@@ -114,6 +114,8 @@
         'OUT': 'เบิก',
 
         'Color bands': 'แถบสี',
+        'Marking on the part': 'รหัสบนตัว',
+        'Some models use a different marking or none': 'บางรุ่นใช้รหัสแบบอื่น หรือไม่มีรหัส',
         'Last band assumes': 'แถบสุดท้ายคิดตามค่าทั่วไป',
         'Black': 'ดำ', 'Brown': 'น้ำตาล', 'Red': 'แดง', 'Orange': 'ส้ม', 'Yellow': 'เหลือง',
         'Green': 'เขียว', 'Blue': 'น้ำเงิน', 'Violet': 'ม่วง', 'Grey': 'เทา', 'White': 'ขาว',

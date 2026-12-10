@@ -726,7 +726,7 @@ app.get('/api/projects', requireLogin, projectRoute(async (req, res) => {
     const items = await pool.query(
         `SELECT m.project_id, m.product_id, SUM(m.quantity_before - m.quantity_after - m.returned)::int AS using,
                 MAX(i.type) AS type, MAX(i.footprint) AS footprint, MAX(i.device_type) AS device_type,
-                MAX(i.cost) AS cost, BOOL_OR(p.product_id IS NOT NULL) AS has_image
+                MAX(i.cost) AS cost, MAX(i.durability) AS durability, BOOL_OR(p.product_id IS NOT NULL) AS has_image
          FROM stock_movements m
          LEFT JOIN inventory i ON i.product_id = m.product_id
          LEFT JOIN product_images p ON p.product_id = m.product_id

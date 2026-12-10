@@ -104,7 +104,8 @@ body.light-mode #withdrawSave { background: #047857; color: #ffffff; }
 .resistor-bands:empty { display: none; }
 .resistor-bands { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); }
 .resistor-bands h4 { margin-bottom: 8px; font-size: 13px; font-weight: 400; color: var(--text-muted); }
-.resistor-bands svg { display: block; width: 100%; max-width: 280px; }
+.product-drawing { width: 88%; }
+.product-drawing svg { display: block; width: 100%; }
 .band-names { margin-top: 8px; font-size: 14px; font-weight: 600; }
 .band-note { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
 
@@ -118,5 +119,4 @@ body.light-mode #withdrawSave { background: #047857; color: #ffffff; }
     .product-photo { max-width: 300px; margin: 0 auto; }
     .product-actions { justify-content: center; }
     .product-message, .resistor-bands { text-align: center; }
-    .resistor-bands svg { margin: 0 auto; }
 }

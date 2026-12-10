@@ -24,6 +24,7 @@
                     '<div class="product-photo">' +
                         '<img id="productPhoto" alt="" hidden>' +
                         '<p id="productPhotoEmpty">No photo yet</p>' +
+                        '<div class="product-drawing" id="productDrawing" hidden></div>' +
                     '</div>' +
                     '<div class="product-actions" id="productActions">' +
                         '<input type="file" id="productFile" accept="image/*" hidden>' +
@@ -318,15 +319,24 @@
         loadProjects();
         updateWithdraw();
 
-        /* ตัวต้านทาน: แสดงแถบสีใต้รูป (js/resistor-bands.js) */
-        document.getElementById('productBands').innerHTML = resistorBandsHtml(item);
+        /* ตัวต้านทาน: ใช้ภาพวาดแทนรูป จึงไม่ต้องมีปุ่มเพิ่มรูป (js/resistor-bands.js) */
+        var drawing = drawResistor(item);
+        var drawingBox = document.getElementById('productDrawing');
+        drawingBox.innerHTML = drawing ? drawing.picture : '';
+        drawingBox.hidden = !drawing;
+        document.getElementById('productBands').innerHTML = drawing ? drawing.details : '';
 
         var user = getCurrentUser();
-        document.getElementById('productActions').hidden = !(user && user.isAdmin);
+        document.getElementById('productActions').hidden = Boolean(drawing) || !(user && user.isAdmin);
 
         showMessage('');
         setBusy(false);
         if (!dialog.open) dialog.showModal();
-        loadPhoto();
+        if (drawing) {
+            setHasPhoto(false);
+            empty.hidden = true;
+        } else {
+            loadPhoto();
+        }
     };
 })();

@@ -42,14 +42,16 @@ function formatDate(text) {
 const filled = values => values.filter(value => value && value !== '-');
 const itemName = item => filled([item.cost, item.durability]).join(' · ') || item.product_id;
 
-/* รูปที่แอดมินใส่ไว้ ถ้าไม่มีและเป็นตัวต้านทาน ใช้ภาพแถบสีแทน */
+/* ตัวต้านทานใช้ภาพวาดจากค่าเสมอ (js/resistor-bands.js) ที่เหลือใช้รูปที่แอดมินใส่ไว้ */
 function photoHtml(item) {
+    const drawing = drawResistor({
+        type: item.type, footprint: item.footprint, deviceType: item.device_type, cost: item.cost, durability: item.durability
+    });
+    if (drawing) return `<div class="photo empty">${drawing.picture}</div>`;
     if (item.has_image) {
         return `<div class="photo"><img loading="lazy" alt="" src="/api/product-image?id=${encodeURIComponent(item.product_id)}"></div>`;
     }
-    const bands = resistorBandsHtml({ type: item.type, footprint: item.footprint, deviceType: item.device_type, cost: item.cost })
-        .match(/<svg[\s\S]*<\/svg>/);
-    return `<div class="photo empty">${bands ? bands[0] : '<span>No photo yet</span>'}</div>`;
+    return '<div class="photo empty"><span>No photo yet</span></div>';
 }
 
 function showMessage(text, isError) {
