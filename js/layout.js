@@ -49,6 +49,14 @@ var MENU_ITEMS = [
         label: 'Location Finder'
     },
     {
+        page: 'withdraw',
+        href: 'withdraw.html',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+              '<path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"></path>' +
+              '<path d="M12 15V3M7.5 7.5L12 3l4.5 4.5"></path></svg>',
+        label: 'Withdrawals'
+    },
+    {
         page: 'history',
         adminOnly: true,
         href: 'history.html',

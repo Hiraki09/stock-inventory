@@ -115,3 +115,6 @@ function filterItems() {
 }
 
 loadInventoryData();
+
+/* เบิกของจากหน้าต่างรายละเอียดแล้ว = โหลดรายการใหม่ */
+window.addEventListener('stock-changed', loadInventoryData);

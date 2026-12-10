@@ -79,6 +79,23 @@ body.light-mode .product-actions button { background: #047857; color: #ffffff; }
 .product-close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--text-main); font-size: 28px; line-height: 1; cursor: pointer; }
 .product-close:hover { background: rgba(148, 163, 184, 0.2); }
 
+/* เบิกไปใช้ */
+.withdraw-form { margin-top: 12px; padding: 16px; border: 1px solid var(--border-color); border-radius: 10px; background: rgba(16, 185, 129, 0.07); }
+.withdraw-form label { display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: var(--text-main); }
+.withdraw-row { display: flex; align-items: center; gap: 8px; }
+.withdraw-form input { height: 44px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 8px; background: #0a1424; color: #f8fafc; color-scheme: dark; font-size: 16px; }
+body.light-mode .withdraw-form input { background: #ffffff; color: #0f172a; color-scheme: light; }
+.withdraw-form input::placeholder { color: var(--text-muted); font-size: 14px; }
+#withdrawAmount { width: 84px; text-align: center; font-weight: 600; }
+#withdrawNote { width: 100%; margin: 10px 0; }
+.withdraw-row button { width: 44px; height: 44px; flex-shrink: 0; border: 1px solid var(--border-color); border-radius: 8px; background: transparent; color: var(--text-main); font-size: 20px; cursor: pointer; }
+#withdrawResult { margin-left: 6px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#withdrawResult.error { color: #fb7185; }
+body.light-mode #withdrawResult.error { color: #be123c; }
+#withdrawSave { width: 100%; min-height: 44px; border: 0; border-radius: 8px; background: #00E5AB; color: #04211B; font-size: 15px; font-weight: 600; cursor: pointer; }
+body.light-mode #withdrawSave { background: #047857; color: #ffffff; }
+#withdrawSave:disabled { opacity: 0.45; cursor: not-allowed; }
+
 /* แถบสีตัวต้านทาน */
 .product-message:empty { min-height: 0; margin: 0; }
 .resistor-bands:empty { display: none; }
@@ -93,7 +110,8 @@ body.light-mode .product-actions button { background: #047857; color: #ffffff; }
     .product-media { order: 2; }
     .product-info { display: contents; }
     .product-info h3 { order: 1; margin-bottom: 0; }
-    .product-info dl { order: 3; }
+    .withdraw-form { order: 3; margin-top: 0; }
+    .product-info dl { order: 4; }
     .product-photo { max-width: 300px; margin: 0 auto; }
     .product-actions { justify-content: center; }
     .product-message, .resistor-bands { text-align: center; }

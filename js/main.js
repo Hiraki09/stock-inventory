@@ -116,7 +116,7 @@ async function loadInventory() {
 
             if (item.movementAction === "ADD") {
                 actionClass = "action-add";
-            } else if (item.movementAction === "EDIT") {
+            } else if (["EDIT", "OUT", "RETURN"].includes(item.movementAction)) {
                 actionClass = "action-edit";
             } else if (item.movementAction === "DELETE") {
                 actionClass = "action-delete";
@@ -317,7 +317,7 @@ async function loadLiveLogs() {
 
             if (action === "ADD") {
                 actionClass = "action-add";
-            } else if (action === "EDIT") {
+            } else if (["EDIT", "OUT", "RETURN"].includes(action)) {
                 actionClass = "action-edit";
             } else if (action === "DELETE") {
                 actionClass = "action-delete";

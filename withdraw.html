@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Withdrawals - Component Inventory Tracker</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Component Tracker">
+<link rel="stylesheet" href="css/common.css">
+<link rel="stylesheet" href="css/withdraw.css">
+</head>
+
+<body>
+
+<script src="js/layout.js" data-page="withdraw"></script>
+
+<div class="main">
+    <div class="header">
+        <div class="title-area">
+            <button class="menu-button" onclick="toggleSidebar()" title="Show/Hide Menu">☰</button>
+            <div class="title">
+                <h2>Withdrawals</h2>
+                <p id="scopeNote">Loading...</p>
+            </div>
+        </div>
+        <div class="header-buttons">
+            <a class="withdraw-btn" href="Inventory.html">Withdraw items</a>
+            <a class="export-btn" href="/api/export/withdrawals">Export Excel</a>
+        </div>
+    </div>
+
+    <p class="page-message" id="withdrawMessage" role="status"></p>
+
+    <div class="panel">
+        <input type="search" id="withdrawSearch" class="form-control" placeholder="Search product ID, user, purpose..." oninput="renderWithdrawals()">
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr><th>TIME</th><th>PRODUCT ID</th><th class="number">TAKEN</th><th class="number">STOCK</th><th>USER</th><th>PURPOSE</th><th>RETURN</th></tr>
+                </thead>
+                <tbody id="withdrawBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ================= คืนของ ================= -->
+<dialog id="returnDialog" aria-labelledby="returnTitle">
+    <form onsubmit="submitReturn(event)">
+        <h3 id="returnTitle">Return items</h3>
+        <p class="return-id" id="returnId" translate="no"></p>
+        <label for="returnAmount">QUANTITY</label>
+        <input type="number" id="returnAmount" class="form-control" min="1" step="1" inputmode="numeric" required>
+        <p class="return-hint"><span>Up to</span> <b id="returnLimit"></b></p>
+        <p class="return-error" id="returnError" role="alert"></p>
+        <div class="dialog-buttons">
+            <button type="button" class="plain" onclick="document.getElementById('returnDialog').close()">Cancel</button>
+            <button type="submit" id="returnSave">Return</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="js/withdraw.js"></script>
+
+<script src="js/i18n.js"></script>
+</body>
+</html>

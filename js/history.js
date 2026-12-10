@@ -194,7 +194,7 @@ function displayHistory() {
         let actionClass = "action-default";
         const act = (item.action || "").toUpperCase();
         if (act === "ADD") actionClass = "action-add";
-        else if (act === "EDIT") actionClass = "action-edit";
+        else if (["EDIT", "OUT", "RETURN"].includes(act)) actionClass = "action-edit";
         else if (act === "DELETE") actionClass = "action-delete";
         else if (act === "LOGIN") actionClass = "action-login";
         else if (act === "LOGOUT") actionClass = "action-logout";

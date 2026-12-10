@@ -405,6 +405,8 @@ function generateProductId() {
 }
 
 /* ================= EDIT ITEM (MODAL) ================= */
+let editOpenedQuantity = null; // จำนวนตอนเปิดหน้าต่างแก้ไข
+
 function editItem(button) {
     let row = button.closest("tr");
     
@@ -430,6 +432,7 @@ function editItem(button) {
     
     let qtyText = row.cells[6].innerText.replace(/,/g, '').replace('(LOW)', '').trim();
     document.getElementById("editQuantity").value = qtyText;
+    editOpenedQuantity = parseInt(qtyText, 10);
 
     setDropdownCustomValue("editLocation", currentLocation || "R11");
 
@@ -479,6 +482,7 @@ async function saveEditedItem() {
             body: JSON.stringify({
                 oldId: currentEditOldId, 
                 line: newLine,           
+                openedQuantity: editOpenedQuantity,
                 user: currentUsername
             })
         });
@@ -692,3 +696,6 @@ function applyFilters() {
 function addItem() {
     window.location.href = "ADD.html";
 }
+
+/* เบิกของจากหน้าต่างรายละเอียดแล้ว = โหลดตารางใหม่ */
+window.addEventListener("stock-changed", loadInventory);

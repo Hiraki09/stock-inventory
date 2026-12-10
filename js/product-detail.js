@@ -1,5 +1,5 @@
 /* =====================================================================
-   js/product-detail.js — ป๊อปอัปรูปและรายละเอียดสินค้า
+   js/product-detail.js — ป๊อปอัปรูป รายละเอียดสินค้า และเบิกไปใช้
    ใช้ในหน้า Inventory และ Location Finder
 
    เปิดด้วย openProductDetail({ id, type, footprint, deviceType, cost,
@@ -11,7 +11,8 @@
     var MAX_SIDE = 1000;        // ย่อรูปก่อนส่ง ให้ด้านยาวไม่เกินนี้ (px)
     var LOW_QUANTITY = 3;
     var current = null;         // สินค้าที่เปิดดูอยู่
-    var dialog, photo, empty, fileInput, pickButton, removeButton, message;
+    var withdrawing = false;    // กำลังส่งรายการเบิก กันกดซ้ำ
+    var dialog, photo, empty, fileInput, pickButton, removeButton, message, amountInput;
 
     function build() {
         dialog = document.createElement('dialog');
@@ -35,6 +36,18 @@
                 '<div class="product-info">' +
                     '<h3 id="productDialogId" translate="no"></h3>' +
                     '<dl id="productFields"></dl>' +
+                    '<form class="withdraw-form" id="withdrawForm">' +
+                        '<label for="withdrawAmount">Withdraw for use</label>' +
+                        '<div class="withdraw-row">' +
+                            '<button type="button" id="withdrawMinus" aria-label="Decrease">−</button>' +
+                            '<input type="number" id="withdrawAmount" min="1" step="1" inputmode="numeric" required>' +
+                            '<button type="button" id="withdrawPlus" aria-label="Increase">+</button>' +
+                            '<output id="withdrawResult"></output>' +
+                        '</div>' +
+                        '<input type="text" id="withdrawNote" maxlength="200" placeholder="Purpose, e.g. project name (optional)" aria-label="Purpose">' +
+                        '<button type="submit" id="withdrawSave">Withdraw</button>' +
+                        '<p class="product-message" id="withdrawMessage" role="status"></p>' +
+                    '</form>' +
                 '</div>' +
                 '<button type="button" class="product-close" id="productClose" aria-label="Close">×</button>' +
             '</div>';
@@ -53,6 +66,79 @@
         pickButton.onclick = function () { fileInput.click(); };
         removeButton.onclick = removePhoto;
         fileInput.onchange = uploadPhoto;
+
+        amountInput = document.getElementById('withdrawAmount');
+        amountInput.oninput = updateWithdraw;
+        document.getElementById('withdrawMinus').onclick = function () { stepAmount(-1); };
+        document.getElementById('withdrawPlus').onclick = function () { stepAmount(1); };
+        document.getElementById('withdrawForm').onsubmit = submitWithdraw;
+    }
+
+    /* ---------- เบิกไปใช้ ---------- */
+
+    function stepAmount(step) {
+        amountInput.value = Math.max(1, (parseInt(amountInput.value, 10) || 0) + step);
+        updateWithdraw();
+    }
+
+    function updateWithdraw() {
+        var stock = parseInt(current.quantity, 10) || 0;
+        var amount = Number(amountInput.value);
+        var valid = Number.isInteger(amount) && amount >= 1;
+        var enough = amount <= stock;
+        var result = document.getElementById('withdrawResult');
+
+        result.textContent = stock < 1 ? 'Out of stock'
+            : !valid ? ''
+            : enough ? stock.toLocaleString('en-US') + ' → ' + (stock - amount).toLocaleString('en-US')
+            : 'Not enough stock';
+        result.classList.toggle('error', stock < 1 || (valid && !enough));
+        document.getElementById('withdrawSave').disabled = withdrawing || !valid || !enough;
+    }
+
+    function showWithdrawMessage(text, isError) {
+        var target = document.getElementById('withdrawMessage');
+        target.textContent = text;
+        target.classList.toggle('error', Boolean(isError));
+    }
+
+    async function submitWithdraw(event) {
+        event.preventDefault();
+        if (withdrawing) return;
+        var item = current;
+        var note = document.getElementById('withdrawNote');
+
+        withdrawing = true;
+        updateWithdraw();
+        showWithdrawMessage('');
+        try {
+            var response = await fetch('/api/withdraw', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: item.id, quantity: Number(amountInput.value), note: note.value })
+            });
+            var result = await response.json();
+
+            /* server ส่งยอดล่าสุดกลับมา ทั้งตอนสำเร็จและตอนของไม่พอ */
+            if (Number.isInteger(result.quantity)) {
+                item.quantity = result.quantity;
+                window.dispatchEvent(new Event('stock-changed'));
+            }
+            if (current === item) {
+                if (result.success) {
+                    amountInput.value = 1;
+                    note.value = '';
+                }
+                renderFields(item);
+                showWithdrawMessage(result.message, !result.success);
+            }
+        } catch (error) {
+            console.error(error);
+            if (current === item) showWithdrawMessage('Cannot connect to server. Check the Withdrawals page before trying again', true);
+        } finally {
+            withdrawing = false;
+            if (current) updateWithdraw();
+        }
     }
 
     function showMessage(text, isError) {
@@ -176,12 +262,9 @@
         }
     }
 
-    window.openProductDetail = function (item) {
-        if (!dialog) build();
-        current = item;
+    function renderFields(item) {
         var quantity = parseInt(item.quantity, 10) || 0;
 
-        document.getElementById('productDialogId').textContent = item.id;
         document.getElementById('productFields').innerHTML = [
             ['QUANTITY', quantity.toLocaleString('en-US'), quantity <= LOW_QUANTITY],
             ['LOCATION', item.location],
@@ -195,6 +278,19 @@
             return '<div><dt>' + field[0] + '</dt><dd translate="no"' + (field[2] ? ' class="low"' : '') + '>' +
                 escapeHtml(field[1] || '-') + (field[2] ? ' (LOW)' : '') + '</dd></div>';
         }).join('');
+    }
+
+    window.openProductDetail = function (item) {
+        if (!dialog) build();
+        current = item;
+
+        document.getElementById('productDialogId').textContent = item.id;
+        renderFields(item);
+
+        amountInput.value = 1;
+        document.getElementById('withdrawNote').value = '';
+        showWithdrawMessage('');
+        updateWithdraw();
 
         /* ตัวต้านทาน: แสดงแถบสีใต้รูป (js/resistor-bands.js) */
         document.getElementById('productBands').innerHTML = resistorBandsHtml(item);

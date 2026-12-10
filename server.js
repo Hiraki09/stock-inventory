@@ -104,6 +104,21 @@ async function initDatabase() {
         );
     `);
 
+    // การเบิกและคืนของ พร้อมยอดก่อน/หลัง (returned = คืนแล้วกี่ชิ้น ของรายการเบิกนั้น)
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS stock_movements (
+            id              SERIAL PRIMARY KEY,
+            product_id      TEXT NOT NULL,
+            action          TEXT NOT NULL,
+            quantity_before INTEGER NOT NULL,
+            quantity_after  INTEGER NOT NULL,
+            "user"          TEXT,
+            note            TEXT,
+            time            TEXT NOT NULL
+        );
+    `);
+    await pool.query('ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS returned INTEGER NOT NULL DEFAULT 0');
+
     // ปิดการลบ active_sessions อัตโนมัติ เพื่อไม่ให้สถานะหลุดเวลาเซิร์ฟเวอร์รีสตาร์ท
     // await pool.query('DELETE FROM active_sessions');
     
@@ -555,6 +570,150 @@ app.delete('/api/product-image', requireAdmin, async (req, res) => {
 });
 
 // ============================================================
+// เบิกไปใช้ / คืนของ
+// ============================================================
+
+// ข้อผิดพลาดที่แสดงให้ผู้ใช้เห็นได้
+class StockError extends Error {
+    constructor(status, message, quantity) {
+        super(message);
+        this.status = status;
+        this.quantity = quantity;
+    }
+}
+
+// สำเร็จทั้งหมด หรือไม่เปลี่ยนอะไรเลย
+async function withTransaction(work) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+function sendStockError(res, err) {
+    if (err instanceof StockError) {
+        return res.status(err.status).json({ success: false, message: err.message, quantity: err.quantity });
+    }
+    console.error(err);
+    res.status(500).json({ success: false, message: 'บันทึกไม่สำเร็จ จำนวนเดิมไม่เปลี่ยน' });
+}
+
+function readAmount(value) {
+    if (!Number.isInteger(value) || value < 1 || value > 1000000000) {
+        throw new StockError(400, 'จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป');
+    }
+    return value;
+}
+
+// ล็อกแถวสินค้า แล้วเปลี่ยนจำนวนพร้อมบันทึกยอดก่อน/หลัง (change ติดลบ = เบิกออก)
+async function moveStock(client, productId, change, action, user, note) {
+    const found = await client.query('SELECT quantity FROM inventory WHERE product_id = $1 FOR UPDATE', [productId]);
+    if (found.rows.length === 0) throw new StockError(404, 'ไม่พบสินค้านี้ อาจถูกลบหรือเปลี่ยนรหัสแล้ว');
+
+    const before = found.rows[0].quantity;
+    const after = before + change;
+    if (after < 0) throw new StockError(409, `ของไม่พอ เหลือ ${before} ชิ้น`, before);
+
+    const time = getCurrentDateTime();
+    await client.query('UPDATE inventory SET quantity = $1, updated_at = $2 WHERE product_id = $3', [after, time, productId]);
+    await client.query(
+        `INSERT INTO stock_movements (product_id, action, quantity_before, quantity_after, "user", note, time)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [productId, action, before, after, user, note || null, time]
+    );
+    return after;
+}
+
+app.post('/api/withdraw', requireLogin, async (req, res) => {
+    try {
+        const productId = String(req.body.id || '');
+        const amount = readAmount(req.body.quantity);
+        const note = String(req.body.note || '').trim().slice(0, 200);
+        const quantity = await withTransaction(client => moveStock(client, productId, -amount, 'OUT', req.user.id, note));
+
+        await addHistory('OUT', productId, req.user.id);
+        res.json({ success: true, quantity, message: `เบิก ${amount} ชิ้นแล้ว คงเหลือ ${quantity}` });
+    } catch (err) {
+        sendStockError(res, err);
+    }
+});
+
+// แอดมินเห็นทุกคน ผู้ใช้ทั่วไปเห็นเฉพาะของตัวเอง
+async function readWithdrawals(user, limit) {
+    const result = await pool.query(
+        `SELECT id, product_id, quantity_before, quantity_after, returned, "user", note, time
+         FROM stock_movements WHERE action = 'OUT' AND ($1 OR "user" = $2) ORDER BY id DESC LIMIT $3`,
+        [isAdminEmail(user.email), user.id, limit]
+    );
+    return result.rows;
+}
+
+app.get('/api/withdrawals', requireLogin, async (req, res) => {
+    try {
+        res.json({ success: true, all: isAdminEmail(req.user.email), data: await readWithdrawals(req.user, 500) });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, message: 'อ่านรายการเบิกไม่ได้' });
+    }
+});
+
+// คืนของ: เจ้าของรายการหรือแอดมิน และคืนได้ไม่เกินที่เบิกไป
+app.post('/api/withdrawals/:id/return', requireLogin, async (req, res) => {
+    try {
+        const amount = readAmount(req.body.quantity);
+        if (!/^\d{1,9}$/.test(req.params.id)) throw new StockError(404, 'ไม่พบรายการเบิกนี้');
+
+        const result = await withTransaction(async client => {
+            const found = await client.query(
+                `SELECT * FROM stock_movements WHERE id = $1 AND action = 'OUT' FOR UPDATE`, [req.params.id]
+            );
+            const row = found.rows[0];
+            if (!row || (row.user !== req.user.id && !isAdminEmail(req.user.email))) {
+                throw new StockError(404, 'ไม่พบรายการเบิกนี้');
+            }
+            const left = row.quantity_before - row.quantity_after - row.returned;
+            if (amount > left) throw new StockError(409, `คืนได้อีกไม่เกิน ${left} ชิ้น`);
+
+            await client.query('UPDATE stock_movements SET returned = returned + $1 WHERE id = $2', [amount, row.id]);
+            const quantity = await moveStock(client, row.product_id, amount, 'RETURN', req.user.id, row.note);
+            return { productId: row.product_id, quantity };
+        });
+
+        await addHistory('RETURN', result.productId, req.user.id);
+        res.json({ success: true, message: `คืน ${result.productId} ${amount} ชิ้นแล้ว คงเหลือ ${result.quantity}` });
+    } catch (err) {
+        sendStockError(res, err);
+    }
+});
+
+app.get('/api/export/withdrawals', requireLogin, async (req, res) => {
+    try {
+        const rows = await readWithdrawals(req.user, null);
+        await sendExcel(res, 'withdrawals', [
+            ['Date', 'time', 21],
+            ['Product ID', 'product_id', 30],
+            ['Taken', 'taken', 10],
+            ['Returned', 'returned', 10],
+            ['Stock Before', 'quantity_before', 13],
+            ['Stock After', 'quantity_after', 13],
+            ['User', 'user', 18],
+            ['Purpose', 'note', 36]
+        ], rows.map(row => ({ ...row, taken: row.quantity_before - row.quantity_after })));
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('ส่งออก Excel ไม่สำเร็จ กรุณาลองใหม่');
+    }
+});
+
+// ============================================================
 // 1. ADD PRODUCT
 // ============================================================
 app.post('/save', async (req, res) => {
@@ -680,37 +839,50 @@ app.post('/api/edit-item', async (req, res) => {
         return res.status(400).json({ success: false, message: 'ไม่พบ Product ID ใหม่' });
     }
 
+    // จำนวนที่เห็นตอนเปิดหน้าต่างแก้ไข (ไม่ได้แก้จำนวน = ใช้ยอดล่าสุด ไม่ทับยอดที่คนอื่นเพิ่งเบิก)
+    const openedQuantity = Number.isInteger(req.body.openedQuantity) ? req.body.openedQuantity : null;
+
     try {
-        const oldRowResult = await pool.query('SELECT * FROM inventory WHERE product_id = $1', [oldId]);
+        await withTransaction(async client => {
+            const oldRowResult = await client.query('SELECT quantity FROM inventory WHERE product_id = $1 FOR UPDATE', [oldId]);
 
-        if (oldRowResult.rows.length === 0) {
-            return res.status(404).json({ success: false, message: `ไม่พบ Product ID เดิม: ${oldId}` });
-        }
-
-        // รหัสใหม่ซ้ำกับสินค้าตัวอื่น = ไม่บันทึก และไม่รวมยอดให้เอง
-        if (newId !== oldId) {
-            const conflictResult = await pool.query('SELECT * FROM inventory WHERE product_id = $1', [newId]);
-
-            if (conflictResult.rows.length > 0) {
-                const other = conflictResult.rows[0];
-                return res.status(409).json({
-                    success: false,
-                    message: `รหัส ${newId} มีอยู่แล้ว (คงเหลือ ${other.quantity} ที่ ${other.location}) ระบบยังไม่ได้บันทึก`
-                });
+            if (oldRowResult.rows.length === 0) {
+                throw new StockError(404, `ไม่พบ Product ID เดิม: ${oldId}`);
             }
-        }
 
-        // แก้ในแถวเดิม ไม่ลบแล้วเพิ่มใหม่ ถ้าบันทึกไม่สำเร็จข้อมูลเดิมจึงยังอยู่
-        await pool.query(
-            'UPDATE inventory SET product_id = $1, type = $2, footprint = $3, device_type = $4, cost = $5, durability = $6, quantity = $7, location = $8, updated_at = $9 WHERE product_id = $10',
-            [newId, type, footprint, deviceType, cost, durability, editingQuantity, location, currentDateTime, oldId]
-        );
+            const latestQuantity = oldRowResult.rows[0].quantity;
+            const quantityEdited = openedQuantity === null || editingQuantity !== openedQuantity;
+
+            if (quantityEdited && openedQuantity !== null && latestQuantity !== openedQuantity) {
+                throw new StockError(409, `จำนวนเพิ่งเปลี่ยนจาก ${openedQuantity} เป็น ${latestQuantity} กรุณารีเฟรชแล้วแก้ใหม่`);
+            }
+
+            // รหัสใหม่ซ้ำกับสินค้าตัวอื่น = ไม่บันทึก และไม่รวมยอดให้เอง
+            if (newId !== oldId) {
+                const conflictResult = await client.query('SELECT * FROM inventory WHERE product_id = $1', [newId]);
+
+                if (conflictResult.rows.length > 0) {
+                    const other = conflictResult.rows[0];
+                    throw new StockError(409, `รหัส ${newId} มีอยู่แล้ว (คงเหลือ ${other.quantity} ที่ ${other.location}) ระบบยังไม่ได้บันทึก`);
+                }
+            }
+
+            // แก้ในแถวเดิม ไม่ลบแล้วเพิ่มใหม่ ถ้าบันทึกไม่สำเร็จข้อมูลเดิมจึงยังอยู่
+            await client.query(
+                'UPDATE inventory SET product_id = $1, type = $2, footprint = $3, device_type = $4, cost = $5, durability = $6, quantity = $7, location = $8, updated_at = $9 WHERE product_id = $10',
+                [newId, type, footprint, deviceType, cost, durability, quantityEdited ? editingQuantity : latestQuantity, location, currentDateTime, oldId]
+            );
+
+            // เปลี่ยนรหัส = รายการเบิกเดิมตามไปด้วย จะได้คืนของได้
+            if (newId !== oldId) {
+                await client.query('UPDATE stock_movements SET product_id = $1 WHERE product_id = $2', [newId, oldId]);
+            }
+        });
 
         await addHistory('EDIT', newId, username);
         res.json({ success: true, message: `แก้ไขสินค้า ${newId} สำเร็จ` });
     } catch (err) {
-        console.error(err);
-        res.status(500).json({ success: false, message: 'บันทึก EDIT ไม่สำเร็จ' });
+        sendStockError(res, err);
     }
 });
 
