@@ -1,5 +1,5 @@
 /* =====================================================================
-   js/product-detail.js — ป๊อปอัปรูป รายละเอียดสินค้า และเบิกไปใช้
+   js/product-detail.js — ป๊อปอัปรูป รายละเอียดสินค้า และเบิกเข้าโปรเจกต์
    ใช้ในหน้า Inventory และ Location Finder
 
    เปิดด้วย openProductDetail({ id, type, footprint, deviceType, cost,
@@ -37,14 +37,15 @@
                     '<h3 id="productDialogId" translate="no"></h3>' +
                     '<dl id="productFields"></dl>' +
                     '<form class="withdraw-form" id="withdrawForm">' +
-                        '<label for="withdrawAmount">Withdraw for use</label>' +
+                        '<label for="withdrawProject">Add to project</label>' +
+                        '<select id="withdrawProject"></select>' +
+                        '<p class="withdraw-new"><a href="projects.html?new=1">＋ New project</a></p>' +
                         '<div class="withdraw-row">' +
                             '<button type="button" id="withdrawMinus" aria-label="Decrease">−</button>' +
-                            '<input type="number" id="withdrawAmount" min="1" step="1" inputmode="numeric" required>' +
+                            '<input type="number" id="withdrawAmount" min="1" step="1" inputmode="numeric" aria-label="Quantity" required>' +
                             '<button type="button" id="withdrawPlus" aria-label="Increase">+</button>' +
                             '<output id="withdrawResult"></output>' +
                         '</div>' +
-                        '<input type="text" id="withdrawNote" maxlength="200" placeholder="Purpose, e.g. project name (optional)" aria-label="Purpose">' +
                         '<button type="submit" id="withdrawSave">Withdraw</button>' +
                         '<p class="product-message" id="withdrawMessage" role="status"></p>' +
                     '</form>' +
@@ -74,7 +75,30 @@
         document.getElementById('withdrawForm').onsubmit = submitWithdraw;
     }
 
-    /* ---------- เบิกไปใช้ ---------- */
+    /* ---------- เบิกเข้าโปรเจกต์ ---------- */
+
+    /* โปรเจกต์ที่ผู้ใช้เพิ่มของได้ เลือกตัวที่ใช้ล่าสุดไว้ให้ */
+    async function loadProjects() {
+        var select = document.getElementById('withdrawProject');
+        select.innerHTML = '<option value="">Loading...</option>';
+        try {
+            var response = await fetch('/api/projects', { cache: 'no-store' });
+            var result = await response.json();
+            if (!result.success) throw new Error(result.message);
+            var mine = result.data.filter(function (project) { return project.canEdit; });
+            select.innerHTML = mine.length
+                ? mine.map(function (project) {
+                    return '<option value="' + project.id + '" translate="no">' + escapeHtml(project.name) + '</option>';
+                }).join('')
+                : '<option value="">No projects yet</option>';
+            var last = sessionStorage.getItem('lastProject');
+            if (mine.some(function (project) { return String(project.id) === last; })) select.value = last;
+        } catch (error) {
+            console.error(error);
+            select.innerHTML = '<option value="">Cannot load projects</option>';
+        }
+        if (current) updateWithdraw();
+    }
 
     function stepAmount(step) {
         amountInput.value = Math.max(1, (parseInt(amountInput.value, 10) || 0) + step);
@@ -93,7 +117,8 @@
             : enough ? stock.toLocaleString('en-US') + ' → ' + (stock - amount).toLocaleString('en-US')
             : 'Not enough stock';
         result.classList.toggle('error', stock < 1 || (valid && !enough));
-        document.getElementById('withdrawSave').disabled = withdrawing || !valid || !enough;
+        document.getElementById('withdrawSave').disabled = 
+            withdrawing || !valid || !enough || !document.getElementById('withdrawProject').value;
     }
 
     function showWithdrawMessage(text, isError) {
@@ -106,35 +131,36 @@
         event.preventDefault();
         if (withdrawing) return;
         var item = current;
-        var note = document.getElementById('withdrawNote');
+        var projectId = document.getElementById('withdrawProject').value;
 
         withdrawing = true;
         updateWithdraw();
         showWithdrawMessage('');
         try {
-            var response = await fetch('/api/withdraw', {
+            var response = await fetch('/api/projects/' + projectId + '/withdraw', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: item.id, quantity: Number(amountInput.value), note: note.value })
+                body: JSON.stringify({ items: [{ id: item.id, quantity: Number(amountInput.value) }] })
             });
             var result = await response.json();
 
             /* server ส่งยอดล่าสุดกลับมา ทั้งตอนสำเร็จและตอนของไม่พอ */
-            if (Number.isInteger(result.quantity)) {
-                item.quantity = result.quantity;
+            var latest = result.success ? result.stock[item.id] : result.shortages && result.shortages[0].stock;
+            if (Number.isInteger(latest)) {
+                item.quantity = latest;
                 window.dispatchEvent(new Event('stock-changed'));
             }
             if (current === item) {
                 if (result.success) {
                     amountInput.value = 1;
-                    note.value = '';
+                    sessionStorage.setItem('lastProject', projectId);
                 }
                 renderFields(item);
                 showWithdrawMessage(result.message, !result.success);
             }
         } catch (error) {
             console.error(error);
-            if (current === item) showWithdrawMessage('Cannot connect to server. Check the Withdrawals page before trying again', true);
+            if (current === item) showWithdrawMessage('Cannot connect to server. Check the project before trying again', true);
         } finally {
             withdrawing = false;
             if (current) updateWithdraw();
@@ -288,8 +314,8 @@
         renderFields(item);
 
         amountInput.value = 1;
-        document.getElementById('withdrawNote').value = '';
         showWithdrawMessage('');
+        loadProjects();
         updateWithdraw();
 
         /* ตัวต้านทาน: แสดงแถบสีใต้รูป (js/resistor-bands.js) */

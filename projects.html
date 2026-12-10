@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Projects - Component Inventory Tracker</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Component Tracker">
+<link rel="stylesheet" href="css/common.css">
+<link rel="stylesheet" href="css/projects.css">
+</head>
+
+<body>
+
+<script src="js/layout.js" data-page="projects"></script>
+
+<!-- มี 3 มุมมองในหน้าเดียว: รายการโปรเจกต์ / ?id=1 ข้างในโปรเจกต์ / ?id=1&add=1 เลือกอุปกรณ์ -->
+<div class="main">
+    <div class="header">
+        <div class="title-area">
+            <button class="menu-button" onclick="toggleSidebar()" title="Show/Hide Menu">☰</button>
+            <div class="title">
+                <a class="back-link" id="backLink" hidden></a>
+                <h2 id="pageTitle">Projects</h2>
+                <p id="pageSub"></p>
+            </div>
+        </div>
+        <div class="header-buttons" id="headerButtons"></div>
+    </div>
+
+    <p class="page-message" id="pageMessage" role="status"></p>
+    <div id="view">Loading...</div>
+</div>
+
+<!-- ================= สร้าง / แก้ไขโปรเจกต์ ================= -->
+<dialog id="projectDialog" aria-labelledby="projectDialogTitle">
+    <form onsubmit="saveProject(event)">
+        <h3 id="projectDialogTitle">New project</h3>
+        <label for="projectName">Project name</label>
+        <input type="text" id="projectName" class="form-control" maxlength="100" required>
+        <label for="projectDescription">Details (optional)</label>
+        <textarea id="projectDescription" class="form-control" maxlength="500" rows="3"></textarea>
+        <p class="dialog-error" id="projectError" role="alert"></p>
+        <div class="dialog-buttons">
+            <button type="button" class="btn plain" onclick="document.getElementById('projectDialog').close()">Cancel</button>
+            <button type="submit" class="btn" id="projectSave">Save</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- ================= คืนของ ================= -->
+<dialog id="returnDialog" aria-labelledby="returnTitle">
+    <form onsubmit="submitReturn(event)">
+        <h3 id="returnTitle">Return items</h3>
+        <p class="return-id" id="returnId" translate="no"></p>
+        <label for="returnAmount">QUANTITY</label>
+        <input type="number" id="returnAmount" class="form-control" min="1" step="1" inputmode="numeric" required>
+        <p class="return-hint"><span>Up to</span> <b id="returnLimit"></b></p>
+        <p class="dialog-error" id="returnError" role="alert"></p>
+        <div class="dialog-buttons">
+            <button type="button" class="btn plain" onclick="document.getElementById('returnDialog').close()">Cancel</button>
+            <button type="submit" class="btn" id="returnSave">Return</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="js/resistor-bands.js"></script>
+<script src="js/projects.js"></script>
+
+<script src="js/i18n.js"></script>
+</body>
+</html>

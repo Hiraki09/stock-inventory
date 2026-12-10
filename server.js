@@ -119,6 +119,19 @@ async function initDatabase() {
     `);
     await pool.query('ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS returned INTEGER NOT NULL DEFAULT 0');
 
+    // โปรเจกต์: การเบิกทุกครั้งอยู่ในโปรเจกต์ (owner = id ของผู้สร้าง)
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS projects (
+            id          SERIAL PRIMARY KEY,
+            name        TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            owner       TEXT NOT NULL,
+            created_at  TEXT NOT NULL
+        );
+    `);
+    await pool.query('ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL');
+    await moveOldWithdrawalsToProjects();
+
     // ปิดการลบ active_sessions อัตโนมัติ เพื่อไม่ให้สถานะหลุดเวลาเซิร์ฟเวอร์รีสตาร์ท
     // await pool.query('DELETE FROM active_sessions');
     
@@ -130,6 +143,30 @@ async function initDatabase() {
 // ==========================================
 app.use(cors());
 app.use(express.json());
+
+// รายการเบิกก่อนมีระบบโปรเจกต์ ที่ยังคืนไม่ครบ: ย้ายไปโปรเจกต์ "เบิกก่อนหน้านี้" ของแต่ละคน
+const OLD_PROJECT_NAME = 'เบิกก่อนหน้านี้';
+
+async function moveOldWithdrawalsToProjects() {
+    const pending = `action = 'OUT' AND project_id IS NULL AND returned < quantity_before - quantity_after`;
+    await withTransaction(async client => {
+        await client.query('LOCK TABLE projects IN SHARE ROW EXCLUSIVE MODE');
+        await client.query(
+            `INSERT INTO projects (name, owner, created_at)
+             SELECT $1, COALESCE("user", 'Unknown'), MIN(time) FROM stock_movements m
+             WHERE ${pending} AND NOT EXISTS (
+                 SELECT 1 FROM projects p WHERE p.name = $1 AND p.owner = COALESCE(m."user", 'Unknown')
+             ) GROUP BY COALESCE("user", 'Unknown')`,
+            [OLD_PROJECT_NAME]
+        );
+        await client.query(
+            `UPDATE stock_movements m SET project_id = p.id FROM
+             (SELECT MIN(id) AS id, owner FROM projects WHERE name = $1 GROUP BY owner) p
+             WHERE ${pending} AND p.owner = COALESCE(m."user", 'Unknown')`,
+            [OLD_PROJECT_NAME]
+        );
+    });
+}
 
 // ==========================================
 // LOGIN SESSION: server เป็นคนตรวจว่าใคร Login อยู่ ไม่เชื่อค่าจากหน้าเว็บ
@@ -570,15 +607,16 @@ app.delete('/api/product-image', requireAdmin, async (req, res) => {
 });
 
 // ============================================================
-// เบิกไปใช้ / คืนของ
+// โปรเจกต์: เบิกและคืนอุปกรณ์แยกตามงาน
+// ทุกคนที่ Login ดูได้ / แก้ เบิก คืน ได้เฉพาะเจ้าของโปรเจกต์และแอดมิน
 // ============================================================
 
 // ข้อผิดพลาดที่แสดงให้ผู้ใช้เห็นได้
 class StockError extends Error {
-    constructor(status, message, quantity) {
+    constructor(status, message, extra) {
         super(message);
         this.status = status;
-        this.quantity = quantity;
+        this.extra = extra;
     }
 }
 
@@ -600,10 +638,10 @@ async function withTransaction(work) {
 
 function sendStockError(res, err) {
     if (err instanceof StockError) {
-        return res.status(err.status).json({ success: false, message: err.message, quantity: err.quantity });
+        return res.status(err.status).json({ success: false, message: err.message, ...err.extra });
     }
     console.error(err);
-    res.status(500).json({ success: false, message: 'บันทึกไม่สำเร็จ จำนวนเดิมไม่เปลี่ยน' });
+    res.status(500).json({ success: false, message: 'ทำรายการไม่สำเร็จ ข้อมูลเดิมไม่เปลี่ยน' });
 }
 
 function readAmount(value) {
@@ -613,105 +651,233 @@ function readAmount(value) {
     return value;
 }
 
-// ล็อกแถวสินค้า แล้วเปลี่ยนจำนวนพร้อมบันทึกยอดก่อน/หลัง (change ติดลบ = เบิกออก)
-async function moveStock(client, productId, change, action, user, note) {
-    const found = await client.query('SELECT quantity FROM inventory WHERE product_id = $1 FOR UPDATE', [productId]);
-    if (found.rows.length === 0) throw new StockError(404, 'ไม่พบสินค้านี้ อาจถูกลบหรือเปลี่ยนรหัสแล้ว');
+function readProjectText(body) {
+    const name = String(body.name || '').trim();
+    const description = String(body.description || '').trim();
+    if (!name) throw new StockError(400, 'กรุณาใส่ชื่อโปรเจกต์');
+    if (name.length > 100 || description.length > 500) throw new StockError(400, 'ชื่อหรือรายละเอียดยาวเกินไป');
+    return { name, description };
+}
 
-    const before = found.rows[0].quantity;
-    const after = before + change;
-    if (after < 0) throw new StockError(409, `ของไม่พอ เหลือ ${before} ชิ้น`, before);
+const canEditProject = (user, project) => project.owner === user.id || isAdminEmail(user.email);
 
+// client = pool ตอนอ่านอย่างเดียว, lock = กันโปรเจกต์ถูกลบระหว่างทำรายการ
+async function findProject(client, id, lock = '') {
+    const result = /^\d{1,9}$/.test(id)
+        ? await client.query(`SELECT * FROM projects WHERE id = $1 ${lock}`, [id])
+        : { rows: [] };
+    if (result.rows.length === 0) throw new StockError(404, 'ไม่พบโปรเจกต์นี้ อาจถูกลบไปแล้ว');
+    return result.rows[0];
+}
+
+async function findEditableProject(client, req, lock) {
+    const project = await findProject(client, req.params.id, lock);
+    if (!canEditProject(req.user, project)) {
+        throw new StockError(403, 'แก้ได้เฉพาะเจ้าของโปรเจกต์หรือแอดมิน');
+    }
+    return project;
+}
+
+// เปลี่ยนจำนวนในคลังพร้อมบันทึกยอดก่อน/หลัง (change ติดลบ = เบิกออก) ต้องล็อกแถวสินค้าไว้ก่อน
+async function moveStock(client, projectId, productId, change, action, user) {
     const time = getCurrentDateTime();
-    await client.query('UPDATE inventory SET quantity = $1, updated_at = $2 WHERE product_id = $3', [after, time, productId]);
+    const updated = await client.query(
+        'UPDATE inventory SET quantity = quantity + $1, updated_at = $2 WHERE product_id = $3 RETURNING quantity',
+        [change, time, productId]
+    );
+    const after = updated.rows[0].quantity;
     await client.query(
-        `INSERT INTO stock_movements (product_id, action, quantity_before, quantity_after, "user", note, time)
+        `INSERT INTO stock_movements (project_id, product_id, action, quantity_before, quantity_after, "user", time)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [productId, action, before, after, user, note || null, time]
+        [projectId, productId, action, after - change, after, user, time]
     );
     return after;
 }
 
-app.post('/api/withdraw', requireLogin, async (req, res) => {
-    try {
-        const productId = String(req.body.id || '');
-        const amount = readAmount(req.body.quantity);
-        const note = String(req.body.note || '').trim().slice(0, 200);
-        const quantity = await withTransaction(client => moveStock(client, productId, -amount, 'OUT', req.user.id, note));
-
-        await addHistory('OUT', productId, req.user.id);
-        res.json({ success: true, quantity, message: `เบิก ${amount} ชิ้นแล้ว คงเหลือ ${quantity}` });
-    } catch (err) {
-        sendStockError(res, err);
-    }
-});
-
-// แอดมินเห็นทุกคน ผู้ใช้ทั่วไปเห็นเฉพาะของตัวเอง
-async function readWithdrawals(user, limit) {
+// อุปกรณ์ในโปรเจกต์ รวมเป็นรหัสละแถว: using = ใช้อยู่, returned = คืนแล้ว
+async function readProjectItems(projectId) {
     const result = await pool.query(
-        `SELECT id, product_id, quantity_before, quantity_after, returned, "user", note, time
-         FROM stock_movements WHERE action = 'OUT' AND ($1 OR "user" = $2) ORDER BY id DESC LIMIT $3`,
-        [isAdminEmail(user.email), user.id, limit]
+        `SELECT m.product_id, m.using, m.returned, m.notes,
+                i.product_id IS NOT NULL AS in_stock_list, i.type, i.footprint, i.device_type, i.cost, i.durability,
+                i.location, i.quantity AS stock, p.product_id IS NOT NULL AS has_image
+         FROM (
+             SELECT product_id, SUM(quantity_before - quantity_after - returned)::int AS using, SUM(returned)::int AS returned,
+                    STRING_AGG(DISTINCT NULLIF(note, ''), ', ') AS notes, MIN(id) AS first_id
+             FROM stock_movements WHERE project_id = $1 AND action = 'OUT' GROUP BY product_id
+         ) m
+         LEFT JOIN inventory i ON i.product_id = m.product_id
+         LEFT JOIN product_images p ON p.product_id = m.product_id
+         ORDER BY (m.using = 0), m.first_id`,
+        [projectId]
     );
     return result.rows;
 }
 
-app.get('/api/withdrawals', requireLogin, async (req, res) => {
+const projectRoute = handler => async (req, res) => {
     try {
-        res.json({ success: true, all: isAdminEmail(req.user.email), data: await readWithdrawals(req.user, 500) });
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ success: false, message: 'อ่านรายการเบิกไม่ได้' });
-    }
-});
-
-// คืนของ: เจ้าของรายการหรือแอดมิน และคืนได้ไม่เกินที่เบิกไป
-app.post('/api/withdrawals/:id/return', requireLogin, async (req, res) => {
-    try {
-        const amount = readAmount(req.body.quantity);
-        if (!/^\d{1,9}$/.test(req.params.id)) throw new StockError(404, 'ไม่พบรายการเบิกนี้');
-
-        const result = await withTransaction(async client => {
-            const found = await client.query(
-                `SELECT * FROM stock_movements WHERE id = $1 AND action = 'OUT' FOR UPDATE`, [req.params.id]
-            );
-            const row = found.rows[0];
-            if (!row || (row.user !== req.user.id && !isAdminEmail(req.user.email))) {
-                throw new StockError(404, 'ไม่พบรายการเบิกนี้');
-            }
-            const left = row.quantity_before - row.quantity_after - row.returned;
-            if (amount > left) throw new StockError(409, `คืนได้อีกไม่เกิน ${left} ชิ้น`);
-
-            await client.query('UPDATE stock_movements SET returned = returned + $1 WHERE id = $2', [amount, row.id]);
-            const quantity = await moveStock(client, row.product_id, amount, 'RETURN', req.user.id, row.note);
-            return { productId: row.product_id, quantity };
-        });
-
-        await addHistory('RETURN', result.productId, req.user.id);
-        res.json({ success: true, message: `คืน ${result.productId} ${amount} ชิ้นแล้ว คงเหลือ ${result.quantity}` });
+        await handler(req, res);
     } catch (err) {
         sendStockError(res, err);
     }
-});
+};
 
-app.get('/api/export/withdrawals', requireLogin, async (req, res) => {
-    try {
-        const rows = await readWithdrawals(req.user, null);
-        await sendExcel(res, 'withdrawals', [
-            ['Date', 'time', 21],
-            ['Product ID', 'product_id', 30],
-            ['Taken', 'taken', 10],
-            ['Returned', 'returned', 10],
-            ['Stock Before', 'quantity_before', 13],
-            ['Stock After', 'quantity_after', 13],
-            ['User', 'user', 18],
-            ['Purpose', 'note', 36]
-        ], rows.map(row => ({ ...row, taken: row.quantity_before - row.quantity_after })));
-    } catch (err) {
-        console.error(err);
-        res.status(500).send('ส่งออก Excel ไม่สำเร็จ กรุณาลองใหม่');
-    }
-});
+app.get('/api/projects', requireLogin, projectRoute(async (req, res) => {
+    const projects = await pool.query('SELECT * FROM projects ORDER BY id DESC');
+    const items = await pool.query(
+        `SELECT m.project_id, m.product_id, SUM(m.quantity_before - m.quantity_after - m.returned)::int AS using,
+                MAX(i.type) AS type, MAX(i.footprint) AS footprint, MAX(i.device_type) AS device_type,
+                MAX(i.cost) AS cost, BOOL_OR(p.product_id IS NOT NULL) AS has_image
+         FROM stock_movements m
+         LEFT JOIN inventory i ON i.product_id = m.product_id
+         LEFT JOIN product_images p ON p.product_id = m.product_id
+         WHERE m.action = 'OUT' AND m.project_id IS NOT NULL
+         GROUP BY m.project_id, m.product_id
+         HAVING SUM(m.quantity_before - m.quantity_after - m.returned) > 0
+         ORDER BY MIN(m.id)`
+    );
+    res.json({
+        success: true,
+        data: projects.rows.map(project => ({
+            ...project,
+            canEdit: canEditProject(req.user, project),
+            items: items.rows.filter(item => item.project_id === project.id)
+        }))
+    });
+}));
+
+app.post('/api/projects', requireLogin, projectRoute(async (req, res) => {
+    const { name, description } = readProjectText(req.body);
+    const result = await pool.query(
+        'INSERT INTO projects (name, description, owner, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
+        [name, description, req.user.id, getCurrentDateTime()]
+    );
+    res.json({ success: true, id: result.rows[0].id });
+}));
+
+// อุปกรณ์ทั้งหมดในคลัง สำหรับหน้าเลือกของ
+app.get('/api/project-catalog', requireLogin, projectRoute(async (req, res) => {
+    const result = await pool.query(
+        `SELECT i.product_id, i.type, i.footprint, i.device_type, i.cost, i.durability, i.location,
+                i.quantity AS stock, p.product_id IS NOT NULL AS has_image
+         FROM inventory i LEFT JOIN product_images p ON p.product_id = i.product_id ORDER BY i.product_id`
+    );
+    res.json({ success: true, data: result.rows });
+}));
+
+app.get('/api/projects/:id', requireLogin, projectRoute(async (req, res) => {
+    const project = await findProject(pool, req.params.id);
+    res.json({
+        success: true,
+        project: { ...project, canEdit: canEditProject(req.user, project) },
+        items: await readProjectItems(project.id)
+    });
+}));
+
+app.put('/api/projects/:id', requireLogin, projectRoute(async (req, res) => {
+    const { name, description } = readProjectText(req.body);
+    const project = await findEditableProject(pool, req);
+    await pool.query('UPDATE projects SET name = $1, description = $2 WHERE id = $3', [name, description, project.id]);
+    res.json({ success: true });
+}));
+
+// ลบได้เมื่อคืนของครบแล้ว ไม่อย่างนั้นจะไม่รู้ว่าของอยู่ที่ไหน
+app.delete('/api/projects/:id', requireLogin, projectRoute(async (req, res) => {
+    await withTransaction(async client => {
+        const project = await findEditableProject(client, req, 'FOR UPDATE');
+        const using = await client.query(
+            `SELECT 1 FROM stock_movements
+             WHERE project_id = $1 AND action = 'OUT' AND returned < quantity_before - quantity_after LIMIT 1`,
+            [project.id]
+        );
+        if (using.rows.length > 0) throw new StockError(409, 'ยังมีอุปกรณ์ในโปรเจกต์นี้ คืนของให้ครบก่อนลบ');
+        await client.query('DELETE FROM projects WHERE id = $1', [project.id]);
+    });
+    res.json({ success: true });
+}));
+
+// เบิกหลายตัวพร้อมกัน: ตัวใดตัวหนึ่งไม่พอ = ไม่ตัดยอดเลยสักตัว
+app.post('/api/projects/:id/withdraw', requireLogin, projectRoute(async (req, res) => {
+    const list = Array.isArray(req.body.items) ? req.body.items : [];
+    if (list.length < 1 || list.length > 200) throw new StockError(400, 'กรุณาเลือกอุปกรณ์ 1-200 รายการ');
+
+    const wanted = new Map();
+    list.forEach(item => {
+        const id = String((item && item.id) || '');
+        wanted.set(id, (wanted.get(id) || 0) + readAmount(item && item.quantity));
+    });
+    const ids = [...wanted.keys()].sort();
+
+    const stock = await withTransaction(async client => {
+        const project = await findEditableProject(client, req, 'FOR SHARE');
+        const found = await client.query(
+            'SELECT product_id, quantity FROM inventory WHERE product_id = ANY($1) ORDER BY product_id FOR UPDATE', [ids]
+        );
+        const left = new Map(found.rows.map(row => [row.product_id, row.quantity]));
+        const shortages = ids.filter(id => !left.has(id) || left.get(id) < wanted.get(id))
+            .map(id => ({ id, stock: left.has(id) ? left.get(id) : null }));
+        if (shortages.length > 0) {
+            const text = shortages.map(s => s.stock === null ? `${s.id} ไม่มีในคลังแล้ว` : `${s.id} เหลือ ${s.stock}`).join(', ');
+            throw new StockError(409, `ของไม่พอ ยังไม่ได้ตัดยอด: ${text}`, { shortages });
+        }
+
+        const after = {};
+        for (const id of ids) after[id] = await moveStock(client, project.id, id, -wanted.get(id), 'OUT', req.user.id);
+        return after;
+    });
+
+    for (const id of ids) await addHistory('OUT', id, req.user.id);
+    const total = [...wanted.values()].reduce((sum, amount) => sum + amount, 0);
+    res.json({ success: true, stock, message: `เบิก ${ids.length} รายการ ${total} ชิ้นแล้ว` });
+}));
+
+// คืนของ: ไม่เกินจำนวนที่ใช้อยู่ในโปรเจกต์
+app.post('/api/projects/:id/return', requireLogin, projectRoute(async (req, res) => {
+    const productId = String(req.body.id || '');
+    const amount = readAmount(req.body.quantity);
+
+    const stock = await withTransaction(async client => {
+        const project = await findEditableProject(client, req, 'FOR SHARE');
+        const found = await client.query('SELECT 1 FROM inventory WHERE product_id = $1 FOR UPDATE', [productId]);
+        if (found.rows.length === 0) throw new StockError(404, 'สินค้านี้ถูกลบจากคลังแล้ว จึงคืนไม่ได้');
+
+        const taken = await client.query(
+            `SELECT id, quantity_before - quantity_after - returned AS using FROM stock_movements
+             WHERE project_id = $1 AND product_id = $2 AND action = 'OUT' ORDER BY id DESC FOR UPDATE`,
+            [project.id, productId]
+        );
+        const using = taken.rows.reduce((sum, row) => sum + row.using, 0);
+        if (amount > using) throw new StockError(409, `คืนได้ไม่เกิน ${using} ชิ้น`);
+
+        let left = amount;
+        for (const row of taken.rows) {
+            const part = Math.min(left, row.using);
+            if (part > 0) await client.query('UPDATE stock_movements SET returned = returned + $1 WHERE id = $2', [part, row.id]);
+            left -= part;
+        }
+        return moveStock(client, project.id, productId, amount, 'RETURN', req.user.id);
+    });
+
+    await addHistory('RETURN', productId, req.user.id);
+    res.json({ success: true, message: `คืน ${productId} ${amount} ชิ้นแล้ว ในคลังมี ${stock}` });
+}));
+
+app.get('/api/projects/:id/export', requireLogin, projectRoute(async (req, res) => {
+    const project = await findProject(pool, req.params.id);
+    await sendExcel(res, `project-${project.id}`, [
+        ['Project', 'project', 28],
+        ['Product ID', 'product_id', 30],
+        ['Type', 'type', 13],
+        ['Device Type', 'device_type', 26],
+        ['Equipment Cost', 'cost', 20],
+        ['Durability', 'durability', 18],
+        ['In Use', 'using', 10],
+        ['Returned', 'returned', 10],
+        ['Location', 'location', 11]
+    ], (await readProjectItems(project.id)).map(item => ({ ...item, project: project.name })));
+}));
+
+// หน้ารายการเบิกเดิม
+app.get('/withdraw.html', (req, res) => res.redirect('/projects.html'));
 
 // ============================================================
 // 1. ADD PRODUCT
